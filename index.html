@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>djoogleearth — DJI Mini SE trainer (OSM)</title>
+<title>djoogleearth — DJI Mini SE trainer</title>
 <!--
   djoogleearth v1 — browser trainer for Brendan's DJI Mini SE.
   OSM-first: real OpenStreetMap raster + 3D buildings via Overpass. No Google
@@ -46,7 +46,7 @@
   #leftStats b{font-size:17px}
   #rightStats{position:absolute;right:12px;top:76px;text-align:right;font-size:13px;line-height:1.7;text-shadow:0 1px 2px #000}
   #rightStats b{font-size:17px}
-  #gimbalTag{position:absolute;right:12px;top:152px;font-size:12px;opacity:.85;text-shadow:0 1px 2px #000}
+  #gimbalTag{font-size:12px;opacity:.85}
   #crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.85}
   #crosshair svg{display:block}
   #warn{position:absolute;top:110px;left:50%;transform:translateX(-50%);color:#ffb347;font-weight:700;font-size:14px;
@@ -72,17 +72,29 @@
   .stick .dot{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;
     background:rgba(255,255,255,.85)}
   .stick .lbl{position:absolute;left:0;right:0;top:-18px;text-align:center;font-size:10px;opacity:.75;white-space:nowrap}
-  /* left column: fly-to + mode/calibrate/touch, stacked so they never overlap the stats */
-  #leftCol{position:absolute;left:12px;top:170px;display:flex;flex-direction:column;gap:6px;pointer-events:none;max-width:62vw}
-  #leftCol>*{pointer-events:auto}
-  #flyto{display:flex;gap:6px;flex-wrap:wrap}
-  #flyto input{background:rgba(0,0,0,.55);color:#e8f0f2;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:6px 8px;font-size:12px;width:150px}
-  #flyto button{padding:5px 9px;font-size:12px}
-  #padTag{font-size:12px}
-  #status{position:absolute;top:88px;left:50%;transform:translateX(-50%);font-size:11px;opacity:.8;text-shadow:0 1px 2px #000;
-    text-align:center;white-space:nowrap}
-  #attrib{position:absolute;left:8px;bottom:2px;font-size:10px;opacity:.75;z-index:6}
-  #attrib a{color:#bfe3ff}
+  /* big take-off / land button + hint, bottom-centre, thumb-sized */
+  #takeoffWrap{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);text-align:center;pointer-events:none;z-index:8}
+  #takeoffHint{font-size:12px;text-shadow:0 1px 2px #000;margin-bottom:6px;color:#ffe9a8;white-space:nowrap}
+  #btnTakeoff{pointer-events:auto;min-width:170px;min-height:64px;font-size:20px;font-weight:800;border-radius:16px;
+    background:#2e7d32;border:2px solid #7fd48a;color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+  #btnTakeoff.land{background:#7d2e2e;border-color:#ff8a7c}
+  /* menu: one small button in the topbar, everything else behind it */
+  #btnMenu{padding:5px 10px}
+  #menuPanel{position:absolute;top:46px;right:12px;width:230px;background:rgba(0,0,0,.78);border:1px solid rgba(255,255,255,.25);
+    border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.7;pointer-events:auto;z-index:9}
+  #menuPanel h4{font-size:12px;color:#8ef0a0;margin:6px 0 2px}
+  #menuPanel h4:first-child{margin-top:0}
+  #menuPanel button{display:block;width:100%;text-align:left;margin:4px 0}
+  #menuPanel .det{font-size:12px;opacity:.9}
+  #menuPanel .det .pill{margin:2px 2px 2px 0}
+  #status{font-size:11px;opacity:.8}
+  /* fly-to panel, hidden behind the menu */
+  #flyPanel{position:absolute;left:12px;top:170px;max-width:62vw;background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.25);
+    border-radius:10px;padding:10px;pointer-events:auto;z-index:9}
+  #flyPanel input{background:rgba(0,0,0,.55);color:#e8f0f2;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:6px 8px;font-size:12px;width:150px}
+  #flyPanel .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  #flyPanel .row button{padding:5px 9px;font-size:12px}
+  #minimap.off,#sticks.off{display:none!important}
   /* touch sticks */
   #touch{position:fixed;inset:0;z-index:7;pointer-events:none}
   .tstick{position:absolute;bottom:90px;width:110px;height:110px;border-radius:50%;border:2px solid rgba(255,255,255,.5);
@@ -117,11 +129,27 @@
   #crashCard h1{color:#ff8a7c}
   #passCard h1{color:#8ef0a0}
   @media (max-width:700px){
+    /* phone: only the essentials on screen; the rest lives behind the menu */
     #sticks{display:none}
-    #coach{max-width:250px;font-size:12px}
-    #leftCol{top:150px;max-width:92vw}
-    #status{display:none}
-    #minimap{width:120px;height:120px}
+    #sticks.show{display:flex;left:12px;right:auto;bottom:250px}
+    #minimap{display:none;width:120px;height:120px}
+    #minimap.show{display:block;bottom:240px}
+    #coach{max-width:none;left:12px;right:12px;top:126px;bottom:auto;font-size:12px}
+    #coach .row button{padding:6px 10px}
+    #gimbalTag{display:none}
+    #flyPanel{top:auto;bottom:230px;left:12px;right:12px;max-width:none}
+    /* phone topbar: icon-only buttons, smaller pills — the full labels overflowed 390px */
+    #topbar .lbl{display:none}
+    #topbar .grp{gap:8px}
+    #topbar .pill{padding:2px 8px;font-size:12px}
+    #warn{top:auto;bottom:170px}
+    /* phone compass: heading text only, no strip — the strip collided with the stats */
+    #compass{top:54px;width:180px}
+    #compass canvas{display:none}
+    #topbar{padding:6px 10px}
+    #topbar button{padding:5px 9px}
+    #menuPanel{width:200px}
+    #btnTakeoff{min-width:150px;min-height:60px;font-size:18px}
   }
 </style>
 </head>
@@ -132,24 +160,41 @@
   <div id="topbar">
     <div class="grp">
       <span class="pill" id="modePill">NORMAL</span>
-      <span class="pill" id="gpsPill">GPS 16 · Vision</span>
       <span class="pill" id="battPill">▮▮▮ 30:00</span>
       <span class="pill" id="crashPill">Crashes 0</span>
     </div>
     <div class="grp">
-      <span class="pill" id="appPill">DJI MINI SE · 242 g</span>
-      <button id="btnPause">❚❚ Pause</button>
+      <button id="btnPause"><span class="ico">❚❚</span> <span class="lbl">Pause</span></button>
+      <button id="btnMenu"><span class="ico">⋯</span> <span class="lbl">Menu</span></button>
     </div>
   </div>
   <div id="compass"><canvas id="compassCv" width="230" height="26"></canvas><div class="hdg" id="hdgTxt">HDG 000° N</div></div>
-  <div id="leftStats">ALT <b id="altTxt">0.0 m</b><br>DIST <b id="distTxt">0 m</b><br>H.SPEED <b id="hsTxt">0.0 m/s</b></div>
-  <div id="rightStats">V.SPEED <b id="vsTxt">0.0 m/s</b><br>HOME <b id="homeTxt">0 m</b><br><span id="stateTxt">LANDED</span></div>
-  <div id="gimbalTag">GIMBAL <span id="gimbalTxt">0°</span> · CAM <span id="camTxt">FPV</span></div>
+  <div id="leftStats">ALT <b id="altTxt">0.0 m</b><br>H.SPEED <b id="hsTxt">0.0 m/s</b></div>
+  <div id="rightStats"><span id="stateTxt">LANDED</span></div>
   <div id="crosshair"><svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="16" fill="none" stroke="#fff" stroke-width="1.4" opacity=".8"/><line x1="23" y1="2" x2="23" y2="10" stroke="#fff" stroke-width="1.4"/><line x1="23" y1="36" x2="23" y2="44" stroke="#fff" stroke-width="1.4"/><line x1="2" y1="23" x2="10" y2="23" stroke="#fff" stroke-width="1.4"/><line x1="36" y1="23" x2="44" y2="23" stroke="#fff" stroke-width="1.4"/></svg></div>
   <div id="warn"></div>
-  <div id="leftCol">
-    <div id="flyto">
-      <input id="flyInput" placeholder="lat, lng  e.g. -37.8136, 144.9631" spellcheck="false">
+  <div id="menuPanel" class="hidden">
+    <h4>Fly</h4>
+    <button id="btnMode">Free Fly</button>
+    <button id="btnFlyPanel">📍 Fly to…</button>
+    <button id="btnMap">🗺 Map</button>
+    <button id="btnSticks">🎛 Stick display</button>
+    <button id="btnTouch">📱 Touch sticks</button>
+    <button id="btnCam">📷 Camera view</button>
+    <button id="btnCalib">🎮 Calibrate</button>
+    <button id="btnCredits">ⓘ Credits</button>
+    <h4>Details</h4>
+    <div class="det">
+      <span class="pill" id="gpsPill">GPS 16 · Vision</span>
+      <span class="pill" id="appPill">DJI MINI SE · 242 g</span><br>
+      DIST <b id="distTxt">0 m</b> · V.SPEED <b id="vsTxt">0.0 m/s</b> · HOME <b id="homeTxt">0 m</b><br>
+      <span id="gimbalTag">GIMBAL <span id="gimbalTxt">0°</span> · CAM <span id="camTxt">FPV</span></span>
+    </div>
+    <div id="status">Loading…</div>
+  </div>
+  <div id="flyPanel" class="hidden">
+    <input id="flyInput" placeholder="lat, lng  e.g. -37.8136, 144.9631" spellcheck="false">
+    <div class="row">
       <button id="btnFly">Fly to</button>
       <button data-fly="-37.784,144.857">Braybrook</button>
       <button data-fly="-37.8246,144.9577">Crown</button>
@@ -157,7 +202,10 @@
       <button data-fly="-37.8136,144.9631">CBD</button>
       <button data-fly="-37.755,145.116">Box Hill Nth</button>
     </div>
-    <div id="padTag"><button id="btnMode">Free Fly</button> <button id="btnCalib">🎮 Calibrate</button> <button id="btnTouch">📱 Touch sticks</button></div>
+  </div>
+  <div id="takeoffWrap">
+    <div id="takeoffHint">Tap TAKE OFF, or push left stick up</div>
+    <button id="btnTakeoff">🛫 TAKE OFF</button>
   </div>
   <div id="coach">
     <h3 id="coachTitle">Training</h3>
@@ -170,9 +218,7 @@
     <div class="stick" id="stickR"><div class="dot"></div><div class="lbl">RIGHT · fly / strafe</div></div>
   </div>
   <canvas id="minimap" width="180" height="180"></canvas>
-  <div id="status">Loading…</div>
 </div>
-<div id="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · OSM data © OSM contributors · <span id="attribExtra"></span></div>
 
 <div id="touch" class="hidden">
   <div class="tstick" id="tLeft"><div class="lbl">CLIMB / YAW</div><div class="dot"></div></div>
@@ -184,29 +230,33 @@
   <div class="card">
     <h1>djoogleearth <small>— DJI Mini SE trainer</small></h1>
     <p>Learn to fly Brendan's <b>DJI Mini SE</b> (242 g, 30 min) in a browser, over real
-    OpenStreetMap streets and buildings — before you touch the real one. No install, no key, just this link.</p>
+    streets and buildings — before you touch the real one. No install, no key, just this link.</p>
     <div class="warnbox"><b>⚠ The Mini SE has no forward or side obstacle avoidance.</b>
     Only downward vision for holding position. In this sim, flying into a building, pole or tree
     is a <b>crash</b> — same as the real drone. There is no auto-brake to save you.</div>
     <div class="modes">
       <button id="btnStartTrain" class="primary"><b>🎓 Start Training</b><span>8 lessons, coach prompts, pass/fail. The way to learn.</span></button>
-      <button id="btnStartFree"><b>🗺 Free Fly</b><span>Explore anywhere on OSM. Crashes still count.</span></button>
+      <button id="btnStartFree"><b>🗺 Free Fly</b><span>Explore anywhere. Crashes still count.</span></button>
     </div>
     <h2>Mode 2 sticks — like the DJI controller</h2>
     <div class="stickmap">
       <div><b>LEFT stick</b><br>↑↓ climb / descend<br>←→ yaw (turn)</div>
       <div><b>RIGHT stick</b><br>↑↓ fly forward / back<br>←→ strafe left / right</div>
     </div>
-    <p>Let go of both sticks and the Mini SE brakes to a hover and holds position — it does not fall.
-    Left stick is spring-centred on the DJI controller.</p>
-    <h2>Controls</h2>
-    <ul>
-      <li><b>Gamepad:</b> plug in a controller / RadioMaster T8 Lite by USB, press any button. A = take-off / land, Y = return home, LB/RB = Cine / Normal / Sport, Back = centre throttle.</li>
-      <li><b>Keyboard:</b> W/S forward/back, A/D strafe, ↑/↓ climb/descend, ←/→ yaw, Space take-off/land, R return home, Shift Sport, C Cine, V camera, F fly-to box, I/K gimbal.</li>
-      <li><b>Phone:</b> tap “📱 Touch sticks” in the HUD for dual virtual sticks.</li>
-    </ul>
-    <p class="note">Map: © OpenStreetMap contributors · Buildings: OSM via Overpass · Water &amp; ground textures: glsl-studies + threejs-water shaders (MIT, see CREDITS.md).<br>
-    This sim exists because a crash meant a front-arm replacement — learn the limits here first.</p>
+    <p>Let go of both sticks and the Mini SE brakes to a hover and holds position — it does not fall.</p>
+    <p class="note">Gamepad, keyboard or touch sticks — full controls under <b>Controls</b> below. On your phone, tap the big <b>TAKE OFF</b> button, or push the left stick fully up.</p>
+    <div class="row" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <button id="btnStartControls">🎛 Controls</button>
+      <button id="btnStartCredits">ⓘ Credits</button>
+    </div>
+    <div id="startControls" class="hidden" style="margin-top:10px">
+      <ul>
+        <li><b>Gamepad:</b> plug in a controller / RadioMaster T8 Lite by USB, press any button. A = take-off / land, Y = return home, LB/RB = Cine / Normal / Sport, Back = centre throttle.</li>
+        <li><b>Keyboard:</b> W/S forward/back, A/D strafe, ↑/↓ climb/descend, ←/→ yaw, Space take-off/land, R return home, Shift Sport, C Cine, V camera, F fly-to, I/K gimbal.</li>
+        <li><b>Phone:</b> touch sticks appear automatically. Big TAKE OFF button, or push the left stick fully up. Menu (⋯) holds fly-to, map, calibration and credits.</li>
+      </ul>
+    </div>
+    <p class="note">This sim exists because a crash meant a front-arm replacement — learn the limits here first.</p>
   </div>
 </div>
 
@@ -222,6 +272,17 @@
       <button id="btnCalibClose">Close</button>
     </div>
     <p class="note" id="calibMap"></p>
+  </div>
+</div>
+
+<!-- credits (map attribution lives here, not on the playing screen) -->
+<div class="overlay hidden" id="creditsCard">
+  <div class="card">
+    <h1>Credits</h1>
+    <p>Map data: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, under the Open Database License. Building data via the Overpass API.</p>
+    <p>Water &amp; ground textures: adapted from gokayfem/glsl-studies and jeantimex/threejs-water (MIT) — see CREDITS.md.</p>
+    <p>This sim exists because a crash meant a front-arm replacement — learn the limits here first.</p>
+    <div class="row" style="display:flex;gap:8px;margin-top:12px"><button id="btnCreditsClose" class="primary">Close</button></div>
   </div>
 </div>
 
@@ -903,7 +964,7 @@ function stepFlight(dt){
       crash('ground', 'You hit the ground at speed.');
     } else {
       drone.y = MINI_SE.minAltAGL;
-      if(drone.state==='flying' && stick.climb < -0.3){ landNow(); if(training.active) training.onLanded(); }
+      if(drone.state==='flying' && (stick.climb < -0.3 || autoLand)){ autoLand=false; landNow(); if(training.active) training.onLanded(); }
       else { drone.vy = Math.max(drone.vy, 0); }
     }
   }
@@ -1207,13 +1268,12 @@ training.setMode = function(mode){
 const statusFlags = {osm:null, overpass:null, pad:null, shader:'OK'};
 function setStatus(kind, ok){ statusFlags[kind]=ok; updateStatusLine(); }
 function updateStatusLine(){
-  const osm = statusFlags.osm===true ? 'Tiles: live' : statusFlags.osm===false ? 'Tiles: offline' : 'Tiles: loading';
-  const ov = overpassState==='live' ? 'Overpass: live' : overpassState==='offline' ? 'Overpass: procedural' : 'Overpass: loading';
+  const map = statusFlags.osm===true ? 'Map: live' : statusFlags.osm===false ? 'Map: offline' : 'Map: loading';
+  const bld = overpassState==='live' ? 'Buildings: live' : overpassState==='offline' ? 'Buildings: procedural' : 'Buildings: loading';
   const pad = statusFlags.pad ? 'Pad: '+statusFlags.pad : 'Pad: none';
   const sh = 'Shaders: '+statusFlags.shader;
   const mode = training.active ? 'Training L'+(training.lesson+1) : 'Free Fly';
-  $('status').textContent = [mode, osm, ov, pad, sh].join('  ·  ');
-  $('attribExtra').textContent = overpassState==='offline' ? 'buildings procedural (Overpass unreachable)' : '';
+  $('status').textContent = [mode, map, bld, pad, sh].join('  ·  ');
 }
 
 /* ================= input: gamepad + keyboard + touch ================= */
@@ -1227,7 +1287,7 @@ addEventListener('keydown', e=>{
   if(e.code==='KeyC') drone.mode='cine';
   if(e.code==='ShiftLeft'||e.code==='ShiftRight') drone.mode='sport';
   if(e.code==='KeyV') cycleCam();
-  if(e.code==='KeyF'){ $('flyInput').focus(); }
+  if(e.code==='KeyF'){ $('flyPanel').classList.remove('hidden'); $('flyInput').focus(); }
   if(e.code==='KeyI') drone.gimbal = clamp(drone.gimbal+5, MINI_SE.gimbalMin, MINI_SE.gimbalMax);
   if(e.code==='KeyK') drone.gimbal = clamp(drone.gimbal-5, MINI_SE.gimbalMin, MINI_SE.gimbalMax);
   if(e.code==='KeyP'||e.code==='Escape') togglePause();
@@ -1247,7 +1307,7 @@ function cycleCam(){
   $('camTxt').textContent = drone.camMode.toUpperCase();
 }
 let paused = false;
-function togglePause(){ paused=!paused; $('btnPause').textContent = paused?'▶ Resume':'❚❚ Pause'; }
+function togglePause(){ paused=!paused; $('btnPause').innerHTML = paused?'<span class="ico">▶</span> <span class="lbl">Resume</span>':'<span class="ico">❚❚</span> <span class="lbl">Pause</span>'; }
 
 /* ---- gamepad ---- */
 let padIndex = null, padName = '', prevButtons = [];
@@ -1375,10 +1435,15 @@ function pollInput(){
   // touch
   if(touchState.left.active){ climb += -touchState.left.y; yaw += touchState.left.x; }
   if(touchState.right.active){ fwd += -touchState.right.y; strafe += touchState.right.x; }
-  // auto-land overrides climb
-  if(autoLand && drone.state==='flying'){ climb = -0.6; if(drone.y<=MINI_SE.minAltAGL+0.05){ autoLand=false; } }
+  // auto-land overrides climb until the ground-contact check lands it
+  // (v1 bug: clearing autoLand just above the floor left the drone hovering
+  // forever, because landing needs the descend command still active at contact)
+  if(autoLand && drone.state==='flying'){ climb = -0.6; }
   stick.climb = clamp(climb,-1,1); stick.yaw = clamp(yaw,-1,1);
   stick.fwd = clamp(fwd,-1,1); stick.strafe = clamp(strafe,-1,1);
+  // pushing the left stick fully up while landed takes off — the natural
+  // "throttle up" gesture on a phone (touch, gamepad or keyboard alike)
+  if(drone.state==='landed' && stick.climb>0.9) takeoff();
 }
 
 /* ================= HUD ================= */
@@ -1470,6 +1535,12 @@ function updateHUD(now){
   $('stateTxt').textContent = drone.state.toUpperCase() + (drone.state==='flying' ? ' · '+spec.label : '');
   $('gimbalTxt').textContent = Math.round(drone.gimbal)+'°';
   $('crashPill').textContent = 'Crashes '+drone.crashes;
+  // take-off / land button label + hint (the one control that must never be hidden)
+  const tb = $('btnTakeoff'), th = $('takeoffHint');
+  if(drone.state==='landed'){ tb.textContent='🛫 TAKE OFF'; tb.classList.remove('land'); tb.style.display=''; th.classList.remove('hidden'); }
+  else if(drone.state==='flying'){ tb.textContent='LAND'; tb.classList.add('land'); th.classList.add('hidden'); }
+  else if(drone.state==='rth'){ tb.textContent='CANCEL RTH'; tb.classList.add('land'); th.classList.add('hidden'); }
+  else { tb.style.display='none'; th.classList.add('hidden'); }
   if(performance.now()>warnUntil) $('warn').textContent='';
   drawCompass();
   drawMinimap();
@@ -1500,7 +1571,7 @@ function flyToInput(){
 }
 $('btnFly').addEventListener('click', flyToInput);
 $('flyInput').addEventListener('keydown', e=>{ if(e.key==='Enter') flyToInput(); });
-document.querySelectorAll('#flyto [data-fly]').forEach(b=>{
+document.querySelectorAll('#flyPanel [data-fly]').forEach(b=>{
   b.addEventListener('click', ()=>{
     const [la,lo]=b.dataset.fly.split(',').map(Number);
     recenter(la, lo, b.textContent);
@@ -1527,6 +1598,22 @@ $('btnCalibStart').addEventListener('click', ()=>{
   $('calibMsg').textContent = 'Step 1 of 4: '+CALIB_STEPS[0][0];
 });
 $('btnTouch').addEventListener('click', ()=>{ $('touch').classList.toggle('hidden'); });
+$('btnTakeoff').addEventListener('click', ()=>{ toggleTakeoffLand(); });
+$('btnMenu').addEventListener('click', ()=>{ $('menuPanel').classList.toggle('hidden'); });
+$('btnFlyPanel').addEventListener('click', ()=>{ $('flyPanel').classList.toggle('hidden'); $('menuPanel').classList.add('hidden'); });
+$('btnMap').addEventListener('click', ()=>{
+  const m = $('minimap');
+  if(document.body.classList.contains('coarse')) m.classList.toggle('show'); else m.classList.toggle('off');
+});
+$('btnSticks').addEventListener('click', ()=>{
+  const s = $('sticks');
+  if(document.body.classList.contains('coarse')) s.classList.toggle('show'); else s.classList.toggle('off');
+});
+$('btnCam').addEventListener('click', ()=>{ cycleCam(); });
+$('btnCredits').addEventListener('click', ()=>{ $('menuPanel').classList.add('hidden'); $('creditsCard').classList.remove('hidden'); });
+$('btnCreditsClose').addEventListener('click', ()=>{ $('creditsCard').classList.add('hidden'); });
+$('btnStartControls').addEventListener('click', ()=>{ $('startControls').classList.toggle('hidden'); });
+$('btnStartCredits').addEventListener('click', ()=>{ $('creditsCard').classList.remove('hidden'); });
 $('btnLessonNext').addEventListener('click', ()=>{ training.startLesson(Math.min(7, training.lesson+1)); });
 $('btnLessonRetry').addEventListener('click', ()=>{ training.startLesson(training.lesson); });
 $('btnCrashRetry').addEventListener('click', resetAfterCrash);
@@ -1544,6 +1631,11 @@ function start(mode){
   $('startCard').classList.add('hidden');
   $('hud').classList.remove('hidden');
   started = true;
+  // touch devices get the virtual sticks automatically — no hunting for a button
+  if(matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window){
+    document.body.classList.add('coarse');
+    $('touch').classList.remove('hidden');
+  }
   training.setMode(mode);
   updateGroundTiles(); updateCells(); updateStatusLine();
   // shader fallback check: compile now; if the water/sky shader fails on a
@@ -1607,7 +1699,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, version:'1.0.0'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, version:'1.1.0'};
 </script>
 </body>
 </html>

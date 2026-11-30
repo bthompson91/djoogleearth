@@ -78,7 +78,10 @@ it does not fall. Sticks command *speed*, not tilt (this is not acro FPV).
 - **Keyboard:** W/S forward/back, A/D strafe, ↑/↓ climb/descend, ←/→ yaw,
   Space take-off/land, R return home, Shift Sport, C Cine, V camera,
   I/K gimbal, F fly-to.
-- **Phone:** tap "📱 Touch sticks" for dual virtual sticks.
+- **Phone:** touch sticks appear automatically. Tap the big **TAKE OFF** button
+  (or push the left stick fully up) to take off; it turns into **LAND** once
+  you're flying. Everything else — fly-to, map, calibration, credits — lives
+  behind the **⋯ Menu** button.
 
 ## The world — OpenStreetMap first
 
