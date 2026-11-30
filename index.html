@@ -1660,13 +1660,13 @@ function updateCamera(dt){
   const rgtX = Math.cos(drone.heading), rgtZ = Math.sin(drone.heading);
   const rgtComp = (drone.vx*rgtX + drone.vz*rgtZ)/Math.max(hs, 0.001);
   droneBody.position.set(drone.x, drone.y, drone.z);
-  droneBody.rotation.set(-tilt*fwdComp, drone.heading, -tilt*rgtComp*0.7, 'YXZ');
+  droneBody.rotation.set(-tilt*fwdComp, -drone.heading, -tilt*rgtComp*0.7, 'YXZ');
   const spin = performance.now()/1000*40;
   for(const p of window.__props) p.rotation.z = spin;
   if(drone.camMode==='fpv'){
     droneBody.visible = false;
     camera.position.set(drone.x, drone.y+0.05, drone.z);
-    camera.rotation.set(drone.gimbal*Math.PI/180, drone.heading, 0, 'YXZ');
+    camera.rotation.set(drone.gimbal*Math.PI/180, -drone.heading, 0, 'YXZ');
   } else if(drone.camMode==='chase'){
     droneBody.visible = true;
     camera.position.set(drone.x - fwdX*4.5, drone.y+2.2, drone.z - fwdZ*4.5);
@@ -1699,7 +1699,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, version:'1.1.0'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, version:'1.1.0'};
 </script>
 </body>
 </html>
