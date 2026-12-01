@@ -353,7 +353,43 @@ not hide the whole ground — plus a zero-tile stability check. Still
 needs the user's real iPhone: whether Esri tiles load on his network at
 all (his phone shows an Optus VPN active, which may be the blocker —
 cheap test is VPN off); if they never load, the sim stays on the
-v1.4.3 procedural ground, which is the designed fallback.
+v1.4.3 procedural ground, which is the designed fallback. (Later
+update: the VPN test came back negative — VPN off makes no difference —
+and by video 4 the tiles were loading on his phone after all.)
+
+### Rapid satellite/procedural flip — fixed in v1.4.6 (2 Dec 2026)
+
+The user's phone test of v1.4.5 (video 4, 15 s) showed the flip was
+still there, faster: while hovering at 21.1 m with tiles streaming in,
+the whole ground alternated between real satellite imagery (textured,
+houses/roofs visible) and flat procedural green in bursts of 1–5 frames
+(0.03–0.17 s), several times a second — faster than the 700 ms tick, so
+not the region flip and not the in-flight clause. The earlier "tiles
+never load" conclusion was wrong for his current network: satellite
+imagery IS loading on his phone now. (An earlier 2 fps analysis missed
+this entirely by aliasing — it must be sampled at full frame rate.)
+
+**Root cause (established by instrumented headless repros):** the JS
+state is monotonic — visibility, region and loaded count never toggle,
+no `drawImage` throws, the canvas holds full imagery once tiles load —
+so the flip was the texture re-upload churn. v1.4.5 redrew the whole
+2048×2048 canvas and re-uploaded the 16 MB texture on EVERY tile
+completion, so while tiles streamed in the texture was rebuilt on nearly
+every rendered frame, and on iOS the rendered ground alternated between
+the imagery and the procedural ground showing through. Measured headless
+before the fix: 57 canvas redraws for 64 tiles (one per tile).
+
+**Fix (v1.4.6):** tile arrivals no longer redraw anything — each arrival
+only sets `satCanvasDirty` and updates loaded/active. The canvas redraw
++ texture upload happens on the 700 ms `updateSatellite` tick (at most
+~1.4/s), so the texture is untouched between uploads and once imagery is
+rendered it stays rendered. Measured headless after the fix: 10 redraws
+for 64 tiles. The v14 harness (section 11) hovers with IDB-cached tiles
+streaming rapidly and asserts the rendered ground changes state at most
+once (the single legitimate procedural → satellite transition) and that
+canvas redraws are far fewer than tiles. Still needs the user's real
+iPhone: the flip does not reproduce in the headless shell (SwiftShader),
+so only his phone can confirm it is gone.
 
 ## Texturing — the shaders from the FPS chat
 

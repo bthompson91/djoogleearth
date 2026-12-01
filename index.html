@@ -525,7 +525,19 @@ scene.add(groundMesh);
    (within the region) must be loaded (satShapeCovered). Roads, lines,
    buildings, water and labels always stay on top. When no tile loads
    (offline / blocked / timeout), the satellite plane stays hidden and the
-   vector shapes stay visible — the sim looks exactly like v1.4.3. ---- */
+   vector shapes stay visible — the sim looks exactly like v1.4.3.
+   (v1.4.6) the canvas is NEVER redrawn on a tile arrival: each arrival only
+   sets satCanvasDirty, and the redraw + texture upload happens on the
+   700 ms updateSatellite tick (at most ~1.4/s). Redrawing the whole
+   2048x2048 canvas and re-uploading the 16 MB texture on every tile
+   completion made the ground alternate between satellite and procedural
+   several times a second on the user's phone while tiles streamed in
+   (video 4, 11.7-12.5 s: the whole ground flips in 1-5 frame bursts, all
+   patches in sync). The JS state is monotonic — visibility, region and
+   loaded count never toggle — so the flip was the texture re-upload churn
+   on iOS: the canvas/texture was being rebuilt on nearly every rendered
+   frame. Batching the redraw onto the tick leaves the texture untouched
+   between uploads, so once imagery is rendered it stays rendered. ---- */
 const SAT_Z = 17, SAT_N = 8, SAT_PX = 256;
 const SAT_URL = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 const satCanvas = document.createElement('canvas');
@@ -572,7 +584,7 @@ scene.add(satMesh);
 const satMem = new Map();    // "z/x/y" -> ImageBitmap (loaded tile)
 const satFailed = new Map(); // "z/x/y" -> performance.now() of last failure
 const satInflight = new Set();
-let satActive = false, satLoadedInRegion = 0, satRegion = null, satVisDirty = true;
+let satActive = false, satLoadedInRegion = 0, satRegion = null, satVisDirty = true, satCanvasDirty = false;
 /* satellite tile cache: its own IndexedDB database, so the building-cell
    cache ('dje-cells') is never touched or version-bumped. */
 const SAT_IDB_NAME = 'dje-sat', SAT_IDB_STORE = 'tiles';
@@ -737,7 +749,12 @@ async function satLoadTile(key, x, y){
       }
       if (!evicted) break;
     }
-    satRedraw();
+    // (v1.4.6) do NOT redraw the canvas here: the arrival only marks it
+    // dirty and updates loaded/active. The canvas redraw + texture upload
+    // happens on the 700 ms updateSatellite tick (see below), so the
+    // 16 MB texture is re-uploaded at most ~1.4/s instead of on every tile.
+    satCanvasDirty = true;
+    satRefreshActive();
   } catch (e) {
     satFailed.set(key, performance.now());
   } finally {
@@ -755,6 +772,7 @@ function updateSatellite(){
     satMesh.position.set((p0.x + p1.x) / 2, 0.05, (p0.z + p1.z) / 2);
     satMesh.scale.set(Math.abs(p1.x - p0.x), 1, Math.abs(p1.z - p0.z));
     satRedraw();
+    satCanvasDirty = false; // the region-change redraw already rebuilt it
   }
   // fetch the region's missing tiles, centre-first (the drone's tile and
   // its neighbours matter most), at most 6 in flight at once.
@@ -769,6 +787,10 @@ function updateSatellite(){
     const x = x0 + w.dx, y = y0 + w.dy, k = SAT_Z + '/' + x + '/' + y;
     if (!satMem.has(k) && !satInflight.has(k)) satLoadTile(k, x, y);
   }
+  // (v1.4.6) batched canvas redraw: tile arrivals only set satCanvasDirty,
+  // so the whole-canvas redraw + 16 MB texture re-upload happens here, on
+  // the 700 ms tick, at most ~1.4/s — never on every tile, never every frame.
+  if (satCanvasDirty) { satCanvasDirty = false; satRedraw(); }
   satRefreshActive();
 }
 
@@ -2599,7 +2621,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, satCovered: satShapeCovered, version:'1.4.5'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, satCovered: satShapeCovered, version:'1.4.6'};
 </script>
 </body>
 </html>

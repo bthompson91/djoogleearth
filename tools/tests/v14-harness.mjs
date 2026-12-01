@@ -1,8 +1,10 @@
-// djoogleearth v1.4.5 harness — preset spawns, spawn guard, street labels,
+// djoogleearth v1.4.6 harness — preset spawns, spawn guard, street labels,
 // delayed-pack takeoffs (v1.4 live defect), deliberate building crash
 // (real crashes must still fire), stale autoLand takeoff, v1.4.3 ground
 // no-fade (grass flicker fix), v1.4.4 satellite ground + fallback,
-// v1.4.5 per-shape satellite hiding (no green/tan flip on a failing net).
+// v1.4.5 per-shape satellite hiding (no green/tan flip on a failing net),
+// v1.4.6 batched satellite redraw (no rapid satellite/procedural alternation
+// while tiles stream).
 // Run: node tools/tests/v14-harness.mjs
 //   (static server on 8901 must be running for the default local URL)
 // Live: DJE_URL=https://bthompson91.github.io/djoogleearth/ \
@@ -42,7 +44,7 @@ page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message.split('\n')[0]))
 page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push('CONSOLE: ' + m.text().slice(0, 200)); });
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForSelector('#startCard .card', { timeout: 30000 });
-check('version is 1.4.5', await page.evaluate(() => window.__dje.version) === '1.4.5');
+check('version is 1.4.6', await page.evaluate(() => window.__dje.version) === '1.4.6');
 await page.click('#btnStartFree');
 await page.waitForTimeout(1000);
 
@@ -628,7 +630,112 @@ const SAT_DIR = '/tmp/dje-sat-tiles'; // shared by sections 9 and 10
   }
 }
 
+// ---------- 11. v1.4.6: no rapid satellite/procedural alternation while tiles stream ----------
+// Video 4 (user's phone, v1.4.5): while hovering at 21.1 m with tiles
+// streaming in, the whole ground alternated between satellite imagery and
+// flat procedural green in 1-5 frame bursts, several times a second —
+// faster than the 700 ms tick, so not the region flip and not the in-flight
+// clause. The JS state is monotonic (proven by instrumented headless repros:
+// visibility, region and loaded never toggle; no drawImage throws), so the
+// flip was the texture re-upload churn: v1.4.5 redrew the whole 2048x2048
+// canvas and re-uploaded the 16 MB texture on EVERY tile completion, so on
+// the phone the texture was rebuilt on nearly every rendered frame. v1.4.6
+// batches the redraw onto the 700 ms tick (satCanvasDirty): tile arrivals
+// only mark it dirty. This check hovers with IDB-cached tiles streaming
+// rapidly and asserts (a) the rendered ground changes state at most once
+// (the single legitimate procedural -> satellite transition, never an
+// alternation) and (b) canvas redraws are batched, far fewer than tiles.
+{
+  const ctx8 = await browser.newContext({ viewport: { width: 400, height: 250 } });
+  const pg = await ctx8.newPage();
+  pg.on('pageerror', e => errors.push('SATFLIP6 PAGEERROR: ' + e.message.split('\n')[0]));
+  // count canvas redraws (clearRect on the 2048 satCanvas) before the app loads
+  await pg.addInitScript(() => {
+    window.__redrawCount = 0;
+    const origClear = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...a) {
+      if (this.canvas && this.canvas.width === 2048) window.__redrawCount++;
+      return origClear.apply(this, a);
+    };
+  });
+  await pg.route('**/server.arcgisonline.com/**', async route => {
+    const m = route.request().url().match(/\/tile\/(\d+)\/(\d+)\/(\d+)/);
+    if (!m) return route.abort();
+    const [, z, y, x] = m;
+    const p = `${SAT_DIR}/${y}_${x}.jpg`;
+    if (!fs.existsSync(p)) return route.abort();
+    return route.fulfill({ path: p, contentType: 'image/jpeg' });
+  });
+  await pg.goto(URL, { waitUntil: 'load', timeout: 60000 });
+  await pg.waitForSelector('#startCard .card', { timeout: 30000 });
+  // pre-populate IDB so tiles stream rapidly (IDB hits, like the phone)
+  const tiles = {};
+  for (let y = 80411; y <= 80418; y++) for (let x = 118273; x <= 118280; x++) {
+    tiles[`17/${x}/${y}`] = fs.readFileSync(`${SAT_DIR}/${y}_${x}.jpg`).toString('base64');
+  }
+  await pg.evaluate(async (tiles) => {
+    const db = await new Promise((res, rej) => {
+      const rq = indexedDB.open('dje-sat', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('tiles');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error);
+    });
+    const tx = db.transaction('tiles', 'readwrite');
+    for (const [k, b64] of Object.entries(tiles)) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      tx.objectStore('tiles').put(new Blob([bytes], { type: 'image/jpeg' }), k);
+    }
+    await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  }, tiles);
+  await pg.click('#btnStartFree');
+  await pg.waitForTimeout(500);
+  await pg.evaluate(() => {
+    const d = window.__dje.drone;
+    d.state = 'flying'; d.y = 21.1; d.heading = 16 * Math.PI / 180; d.gimbal = 0;
+    d.vx = 0; d.vy = 0; d.vz = 0;
+  });
+  // minimal per-frame sampler: 1 ground patch (mean/std) + state + redraws
+  await pg.evaluate(() => {
+    window.__flipLog = [];
+    const cv = document.querySelector('#scene canvas');
+    const gl = cv.getContext('webgl2') || cv.getContext('webgl');
+    function sample() {
+      requestAnimationFrame(sample);
+      const dje = window.__dje;
+      const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+      const w = Math.max(4, Math.round(W * 0.05)), h = Math.max(4, Math.round(H * 0.08));
+      const x = Math.round(W * 0.38), y = Math.round(H * (1 - 0.72 - 0.08));
+      const buf = new Uint8Array(w * h * 4);
+      gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      let sum = 0, sum2 = 0; const n = w * h;
+      for (let i = 0; i < n; i++) { const g = (buf[i * 4] + buf[i * 4 + 1] + buf[i * 4 + 2]) / 3; sum += g; sum2 += g * g; }
+      const mean = sum / n;
+      window.__flipLog.push({
+        loaded: dje.satLoaded, planeVis: dje.satMesh.visible,
+        texVer: dje.satMesh.material.map.version, redraws: window.__redrawCount,
+        sd: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(1),
+      });
+    }
+    requestAnimationFrame(sample);
+  });
+  await pg.waitForTimeout(45000);
+  const flip = await pg.evaluate(() => window.__flipLog);
+  await ctx8.close();
+  // classify each sample: flat procedural (low std) vs satellite (high std)
+  const cls = flip.map(e => (e.sd < 20 ? 'P' : e.sd > 30 ? 'S' : '?'));
+  let transitions = 0;
+  for (let i = 1; i < cls.length; i++) if (cls[i] !== '?' && cls[i - 1] !== '?' && cls[i] !== cls[i - 1]) transitions++;
+  const last = flip[flip.length - 1];
+  // headless renders ~0.5-2 fps, so the sample count is low; the point is
+  // that the ground never alternates between the two states.
+  check('v1.4.6 streaming hover: ground changes state at most once (no rapid alternation)', flip.length >= 10 && transitions <= 1, { samples: flip.length, transitions, first: cls[0], last: cls[cls.length - 1] });
+  check('v1.4.6 streaming hover: tiles streamed in', last.loaded >= 20, { loaded: last.loaded });
+  check('v1.4.6 streaming hover: canvas redraws batched, far fewer than tiles', last.loaded >= 20 && last.redraws < last.loaded * 0.6, { loaded: last.loaded, redraws: last.redraws, texVer: last.texVer });
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 await browser.close();
-console.log(`\nv1.4.5 harness: ${pass} pass, ${fail} fail`);
+console.log(`\nv1.4.6 harness: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
