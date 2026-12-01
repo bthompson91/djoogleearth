@@ -80,8 +80,14 @@ it does not fall. Sticks command *speed*, not tilt (this is not acro FPV).
   I/K gimbal, F fly-to.
 - **Phone:** touch sticks appear automatically. Tap the big **TAKE OFF** button
   (or push the left stick fully up) to take off; it turns into **LAND** once
-  you're flying. Everything else — fly-to, map, calibration, credits — lives
-  behind the **⋯ Menu** button.
+  you're flying. Tap the **NORMAL / SPORT / CINE** pill at the top to cycle
+  flight modes. Everything else — fly-to, map, calibration, credits — lives
+  behind the **⋯ Menu** button, and the menu closes itself once you pick
+  something. **📍 My location** in the fly-to panel starts the drone at the
+  phone's exact GPS fix (high-accuracy, 10 s timeout; permission denied or
+  timeout warns on screen and leaves you where you are — never auto-prompted
+  on load). A GPS fix goes through the same spawn guard as a preset, so a
+  fix inside a house gets nudged to the nearest open ground.
 
 ## The world — OpenStreetMap first, baked in (v1.3, labels + safe spawns in v1.4)
 
@@ -93,9 +99,9 @@ it does not fall. Sticks command *speed*, not tilt (this is not acro FPV).
   swell / rain-ring shader, building footprints as textured boxes. It
   reads as a place from the air — roads you can follow, grass where grass
   is, water where water is — with no blurry map photo. Street names are
-  drawn as flat text lying on the road surface near the drone (nearest 12
-  within 400 m, fading with distance), baked from OSM road names — see
-  below. The OSM raster is kept only for the minimap UI.
+  drawn as camera-facing billboards standing on the road near the drone
+  (nearest 16 within 400 m, fading with distance), baked from OSM road
+  names — see below. The OSM raster is kept only for the minimap UI.
 - **Preset spawns sit on open ground, never inside a building.** The
   original Crown / MCG / CBD presets were inside 25–40 m footprints, so
   the drone crashed the moment it took off. They now sit on the nearest
@@ -107,14 +113,32 @@ it does not fall. Sticks command *speed*, not tilt (this is not acro FPV).
   building footprint in the loaded cell data, the drone is nudged to the
   nearest open point before it can take off (`guardSpawn` in
   `index.html`, also re-checked in `takeoff()` for the case where the
-  centre cell loads late).
+  centre cell loads late). A landing interrupted by a fly-to also used to
+  leave `autoLand` set, so the next takeoff descended under the auto-land
+  override and sagged to ~1.9 m instead of hovering; `recenter()`,
+  `takeoff()` and `landNow()` now clear it, and a crash retry resets
+  through the guard as well. A second layer backs the guard up: the building
+  crash check only fires when the drone ENTERS a box from outside
+  (`_in`/`_entered` per box in `stepFlight`, set at box creation), so a
+  box that appears around the drone when a cell streams in late can never
+  crash it — flying into a building at speed still crashes exactly as
+  before, and creeping in slowly then speeding up inside still crashes
+  too. `tools/tests/v14-harness.mjs` covers both: delayed-pack takeoffs
+  at CBD / Crown / MCG (0 crashes) and a deliberate flight into a
+  building (crash still fires).
 - **Street labels are baked into the repo** as a separate dataset
   (`data/labels/<px>_<py>.b64`, format "DJEL": name + cell + integer
   metres + road bearing — see `tools/labels.py` and `decodeLabels()` in
-  `index.html`). 95,590 labels from named OSM roads in the same metro
+  `index.html`). 153,102 labels from named OSM roads in the same metro
   bbox, shipped as base64 text for the same push-connector reason as the
-  building packs. Labels are drawn on the road surface near the drone
-  only — no label clutter at altitude.
+  building packs. Labels stand on the road near the drone only — no label
+  clutter at altitude. v1.4 drew them as flat text lying on the road and
+  spaced ~500 m apart: from FPV at 2 m a flat label is edge-on, and the
+  nearest midpoint sat 130–150 m from most spawns, so the live check
+  found no street names anywhere even though the meshes existed. v1.4.1
+  re-baked them denser (one per ~250 m, same name deduped within 200 m)
+  and renders them as camera-facing sprites, so the name reads from FPV,
+  chase and top-down alike.
 - **Buildings are baked into the repo** as compressed binary packs
   (`data/packs/<px>_<py>.bin`, format "DJEP": 10x10 cells per pack, each
   cell format "DJE1": delta-encoded integer metres, 1 m resolution,
@@ -177,12 +201,14 @@ python3 tools/labels.py  # one streaming pass over tools/data/victoria.geojsonse
 ```
 Named roads only (`motorway`/`trunk`/`primary`/`secondary`/`tertiary`/
 `unclassified`/`residential` with a `name` tag), ways under 25 m dropped,
-one label per ~500 m of road, same name deduped within 500 m. Baked
-1 Dec 2026: **95,590 labels, 159 region files, 2.23 MiB binary /
-2.98 MiB base64** (`data/labels/*.b64`, same 10x10 pack grid as the
+one label per ~250 m of road, same name deduped within 200 m. Baked
+1 Dec 2026 (v1.4.1): **153,102 labels, 159 region files, 3.62 MiB binary /
+4.83 MiB base64** (`data/labels/*.b64`, same 10x10 pack grid as the
 building packs; `.bin` files are local build output, gitignored). The
-250 m / 200 m spacing was measured first and cannot meet the size budget
-(153,102 labels / 4.83 MiB) — see the table in `tools/labels.py`.
+500 m / 500 m spacing was the v1.4 bake (95,590 labels / 2.98 MiB) and
+proved too sparse in the live check — nearest midpoint 130–150 m from
+most spawns, nothing readable. See the size/density table in
+`tools/labels.py`.
 
 ### Ground flicker — investigated, not reproduced (1 Dec 2026)
 
@@ -201,6 +227,30 @@ useful next evidence is a short screen recording: whether it flickers
 while hovering still or only while moving, and over roads, grass, or
 water — that distinguishes streaming/fade from a phone-GPU effect,
 which headless Chromium cannot reproduce.
+
+The user narrowed it on 1 Dec: specifically the **grass** texture. Three
+more headless probes (screenshot pixel-diff, MCG/Yarra Park, FPV at 2 m
+as well as 10 m) still could not reproduce a repeated in-and-out flicker:
+hovering still the ground band is **0.00% changed** over 4 s at both
+heights; moving 0.5 m changes 1–4% of ground pixels with a small mean
+difference — smooth motion of the noise texture, not a flip; returning
+to the exact same camera position reproduces the exact same frame
+(**0.00%**, so the rendering is deterministic — no z-fight or sort-order
+randomness); replacing the procedural noise with flat colours drops the
+motion change 3–4×, confirming the small motion change is the noise
+itself moving, and at phone pixel density (deviceScaleFactor 2) the still
+frame is still 0.00% in the ground band. The one large grass change any
+probe found is the **cell fade-in while streaming**: with pack fetches
+delayed 3 s (slow phone network), 83% of ground pixels change (mean
+difference 37) as the 25 cells arrive and their park polygons fade in
+over the ground plane — then 0.00% per second once loaded. So the prime
+suspect is the park-grass fade-in over ground-grass as new cells stream
+in while flying, which headless can only see once per cell, not
+repeatedly. No code change was made for this: shortening or removing the
+fade would trade a gradual grass change for a hard pop, and the two
+grasses look different by design. The screen recording (hovering still
+vs moving, grass vs roads vs water) is still the evidence that would
+settle whether it is the streaming fade or a phone-GPU-only effect.
 
 ## Texturing — the shaders from the FPS chat
 

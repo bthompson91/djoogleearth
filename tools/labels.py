@@ -11,15 +11,15 @@ Rules (see task):
     string `name`. Everything else is skipped.
   * Only features whose bbox intersects the metro bbox.
   * Ways shorter than MIN_LEN_M (25 m) are dropped.
-  * Chunking: one label per ~CHUNK_M (500 m by default, see the note
+  * Chunking: one label per ~CHUNK_M (250 m by default, see the note
     at CHUNK_M) of along-way distance, at the chunk midpoint, with
     the chunk's direction as the label angle.
-    Chunks are [0,500), [500,1000), ...; a trailing chunk shorter than
-    half the spacing (250 m) emits no label — its direction is too
-    noisy to be worth a label. So a 25-749 m way yields 1 label,
-    750-1249 m yields 2, etc.
+    Chunks are [0,250), [250,500), ...; a trailing chunk shorter than
+    half the spacing (125 m) emits no label — its direction is too
+    noisy to be worth a label. So a 25-374 m way yields 1 label,
+    375-624 m yields 2, etc.
   * Dedupe: same name (case-insensitive, stripped) within DEDUPE_M
-    (500 m by default, see the note at CHUNK_M) of an already-emitted
+    (200 m by default, see the note at CHUNK_M) of an already-emitted
     label is skipped. Spatial hash on a DEDUPE_M grid, 3x3
     neighbourhood, Euclidean check.
   * Names longer than MAX_NAME_CHARS (48) are skipped. Names are stripped.
@@ -44,7 +44,7 @@ files (base64 -w0 equivalent, no wrapping) are what ships in the repo.
 
 Usage:
   python3 tools/labels.py [--in tools/data/victoria.geojsonseq]
-                          [--out data/labels] [--chunk 500] [--dedupe 500]
+                          [--out data/labels] [--chunk 250] [--dedupe 200]
 """
 import argparse
 import base64
@@ -93,12 +93,14 @@ MIN_LEN_M = 25.0
 # street, neighbouring segments). Measured curve (base64 total):
 #   250/200 -> 4.83 MiB | 350/200 -> 4.29 MiB | 350/350 -> 3.30 MiB
 #   400/400 -> 3.16 MiB | 500/500 -> 2.98 MiB (95,590 labels)
-# So the defaults are 500 m chunk spacing with a 500 m dedupe radius:
-# along any road, same-name labels end up ~500 m apart, which is still
-# plenty dense for labels read from the air. Override with --chunk /
-# --dedupe to reproduce the 250/200 first pass.
-CHUNK_M = 500.0
-DEDUPE_M = 500.0
+# v1.4 shipped the 500/500 bake and the live check found no street names
+# anywhere: a flat label is edge-on from FPV at 2 m, and 500 m spacing
+# put the nearest midpoint 130-150 m from most spawns. v1.4.1 switched
+# to 250/200 (and billboard sprites) — density beats the size budget
+# when the alternative is labels nobody can read. Override with --chunk /
+# --dedupe to reproduce the 500/500 bake.
+CHUNK_M = 250.0
+DEDUPE_M = 200.0
 MAX_NAME_CHARS = 48
 
 
@@ -222,9 +224,9 @@ def main():
     ap.add_argument('--out', dest='out',
                     default=os.path.join(REPO, 'data', 'labels'))
     ap.add_argument('--chunk', type=float, default=CHUNK_M,
-                    help='label spacing in metres (default 500)')
+                    help='label spacing in metres (default 250)')
     ap.add_argument('--dedupe', type=float, default=DEDUPE_M,
-                    help='same-name dedupe radius in metres (default 500)')
+                    help='same-name dedupe radius in metres (default 200)')
     args = ap.parse_args()
     CHUNK_M = args.chunk
     DEDUPE_M = args.dedupe

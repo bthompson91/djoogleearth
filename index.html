@@ -34,7 +34,10 @@
     background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,0));font-size:13px;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.8)}
   #topbar .grp{display:flex;gap:14px;align-items:center}
   .pill{background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:3px 10px;white-space:nowrap}
-  #modePill{font-weight:700;color:#8ef0a0}
+  #modePill{font-weight:700;color:#8ef0a0;cursor:pointer;pointer-events:auto}
+  /* the pill is a span, not a button: #hud sets pointer-events:none, and
+     the generic button rule does not cover spans, so without this the tap
+     falls through to the scene canvas and the pill is untappable */
   #modePill.sport{color:#ffb347}#modePill.cine{color:#7cc7ff}
   #battPill.warn{color:#ffb347;border-color:#ffb347}
   #battPill.crit{color:#ff5b4d;border-color:#ff5b4d;animation:blink 1s steps(2) infinite}
@@ -159,7 +162,7 @@
 <div id="hud" class="hidden">
   <div id="topbar">
     <div class="grp">
-      <span class="pill" id="modePill">NORMAL</span>
+      <span class="pill" id="modePill" title="Tap to change mode">NORMAL</span>
       <span class="pill" id="battPill">▮▮▮ 30:00</span>
       <span class="pill" id="crashPill">Crashes 0</span>
     </div>
@@ -202,6 +205,7 @@
       <button data-fly="-37.818499,144.983043">MCG</button>
       <button data-fly="-37.813511,144.96291">CBD</button>
       <button data-fly="-37.755,145.116">Box Hill Nth</button>
+      <button id="btnGPS">📍 My location</button>
     </div>
   </div>
   <div id="takeoffWrap">
@@ -748,10 +752,15 @@ function sliceFromPack(buf, cx, cy){
    zigzag cx, zigzag cy, uvarint u, uvarint v (integer metres east/north of
    the cell SW corner, same convention as DJE1), uvarint bearing 0-179
    (compass bearing of the road, 0=north, 90=east — undirected).
-   Rendered as flat canvas-text planes lying on the road surface near the
-   drone (nearest 12 within 400 m, fading out past 100 m). Labels are
-   positioned with the same cell-corner math as the road ribbons, so a
-   label sits exactly on its road. */
+   Rendered as camera-facing sprites (THREE.Sprite) standing on the road
+   surface near the drone (nearest 16 within 400 m, fading out past 100 m).
+   Flat ground planes were tried first (v1.4) and are effectively
+   invisible: from FPV at 2 m a flat label is edge-on, and the 500 m
+   midpoint spacing put the nearest label 130-150 m from most spawns —
+   the live check found no street names anywhere. Sprites face the
+   camera, so the name reads from FPV, chase and top-down alike.
+   Labels are positioned with the same cell-corner math as the road
+   ribbons, so a label stands exactly on its road. */
 const labelPacks = new Map(); // "px,py" -> [{name, cx, cy, u, v, angle}]
 const labelPackLoading = new Map();
 const labelGroup = new THREE.Group(); scene.add(labelGroup);
@@ -812,15 +821,24 @@ function makeLabelMesh(l){
   c.fillStyle='#ffffff'; c.fillText(l.name, pad, H/2+2);
   const tex=new THREE.CanvasTexture(cv);
   tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=4;
-  const h=3.5, w=h*cv.width/cv.height;
-  const geo=new THREE.PlaneGeometry(w, h); geo.rotateX(-Math.PI/2);
-  const mat=new THREE.MeshBasicMaterial({map:tex, transparent:true, depthWrite:false});
-  const mesh=new THREE.Mesh(geo, mat);
+  // billboard: 5 m tall, standing on the road (centre 2.6 m up) — a flat
+  // plane is edge-on and unreadable from FPV at 2 m, a sprite faces the
+  // camera from any view. Width follows the text aspect.
+  const h=5, w=h*cv.width/cv.height;
+  const mat=new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false});
+  const mesh=new THREE.Sprite(mat);
+  mesh.scale.set(w, h, 1);
   const p=labelSimPos(l);
-  mesh.position.set(p.x, 0.45, p.z); // just above the road ribbons
-  mesh.rotation.y=(90-l.angle)*Math.PI/180; // bearing 0=north -> text along -Z
+  mesh.position.set(p.x, 2.6, p.z);
   mesh.userData.label=l;
   return mesh;
+}
+function disposeLabelMesh(m){
+  labelGroup.remove(m.mesh);
+  // sprites share one geometry — never dispose it, or every label breaks
+  if(!m.mesh.isSprite && m.mesh.geometry) m.mesh.geometry.dispose();
+  if(m.mesh.material.map) m.mesh.material.map.dispose();
+  m.mesh.material.dispose();
 }
 function updateLabels(){
   // make sure the label packs covering the 5x5 cell ring are loading
@@ -836,7 +854,7 @@ function updateLabels(){
       fetchLabels(px, py).then(()=>{ if(started) updateLabels(); });
     }
   }
-  // nearest 12 labels within 400 m of the drone
+  // nearest 16 labels within 400 m of the drone
   const near=[];
   for(const labels of labelPacks.values()){
     for(const l of labels){
@@ -846,7 +864,7 @@ function updateLabels(){
     }
   }
   near.sort((a,b)=>a.d-b.d);
-  const want=near.slice(0,12);
+  const want=near.slice(0,16);
   const wantKeys=want.map(w=>w.l.name+'|'+w.l.cx+','+w.l.cy+','+w.l.u+','+w.l.v).join(';');
   if(wantKeys===(updateLabels._keys||'')){
     // same set — just refresh the distance fade
@@ -857,7 +875,7 @@ function updateLabels(){
     return;
   }
   updateLabels._keys=wantKeys;
-  for(const m of labelMeshes){ labelGroup.remove(m.mesh); m.mesh.geometry.dispose(); m.mesh.material.map.dispose(); m.mesh.material.dispose(); }
+  for(const m of labelMeshes) disposeLabelMesh(m);
   labelMeshes=want.map(w=>{
     const mesh=makeLabelMesh(w.l);
     mesh.material.opacity=w.d<100?1:Math.max(0, 1-(w.d-100)/250);
@@ -1047,7 +1065,15 @@ function buildCellGroup(cx, cy, canon){
       bldgGeos.push(g);
       let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9;
       for(const p of simRings[0]){ minX=Math.min(minX,p.x); maxX=Math.max(maxX,p.x); minZ=Math.min(minZ,p.z); maxZ=Math.max(maxZ,p.z); }
-      if(maxX-minX>2 && maxZ-minZ>2){ boxes.push({minX,maxX,minZ,maxZ,h:b.h}); feats.bldgs.push([minX,minZ,maxX,maxZ]); }
+      if(maxX-minX>2 && maxZ-minZ>2){
+        const nb={minX,maxX,minZ,maxZ,h:b.h};
+        // entry-based crash (stepFlight): a box is born knowing whether
+        // the drone is already inside it, so a cell streaming in late
+        // around the drone never reads as the drone flying into it.
+        nb._in = drone.x>minX-0.3 && drone.x<maxX+0.3 && drone.z>minZ-0.3 && drone.z<maxZ+0.3 && drone.y < b.h+0.3;
+        nb._entered = false;
+        boxes.push(nb); feats.bldgs.push([minX,minZ,maxX,maxZ]);
+      }
     }catch(e){ /* bad polygon, skip */ }
   }
   const flatInto = (ringsList, out, y)=>{
@@ -1257,7 +1283,7 @@ function clearWorld(){
   for(const [key, cell] of cells) disposeCell(key, cell);
   cells.clear(); loadingCells.clear(); refreshedCells.clear();
   worldStats.baked=worldStats.idb=worldStats.live=worldStats.procedural=0;
-  for(const m of labelMeshes){ labelGroup.remove(m.mesh); m.mesh.geometry.dispose(); m.mesh.material.map.dispose(); m.mesh.material.dispose(); }
+  for(const m of labelMeshes) disposeLabelMesh(m);
   labelMeshes=[]; labelPacks.clear(); updateLabels._keys='';
 }
 function allBoxes(){
@@ -1347,15 +1373,23 @@ function setWarn(msg, ms=2500, red=false){
   const w = $('warn'); w.textContent = msg; w.classList.toggle('red', red);
 }
 function modeSpec(){ return MINI_SE.modes[drone.mode]; }
+function updateModePill(){
+  $('modePill').textContent = modeSpec().label + (training.active?' · TRAINING':'');
+  $('modePill').className = 'pill' + (drone.mode==='sport'?' sport':drone.mode==='cine'?' cine':'');
+}
 function cycleMode(dir){
   const order = ['cine','normal','sport'];
   let i = order.indexOf(drone.mode) + dir;
   i = (i+order.length)%order.length;
   drone.mode = order[i];
+  updateModePill(); // immediate — updateHUD only runs on the next frame,
+  // which headless can be a second away, so the pill would lag a tap behind
   setWarn('Mode: '+MINI_SE.modes[drone.mode].label, 1500);
 }
 function takeoff(){
   if(drone.state!=='landed') return;
+  autoLand=false; // a stale auto-land (landing interrupted by a fly-to)
+  // would otherwise override the climb and sink the fresh takeoff
   guardSpawn(); // last check: don't take off from inside a building
   drone.state='flying'; drone.airborne=true;
   drone.y = MINI_SE.minAltAGL + 0.5;
@@ -1363,6 +1397,7 @@ function takeoff(){
 }
 function landNow(){
   if(drone.state==='landed') return;
+  autoLand=false;
   drone.state='landed'; drone.airborne=false;
   drone.vx=drone.vz=drone.vy=0; drone.y=MINI_SE.minAltAGL;
 }
@@ -1395,8 +1430,10 @@ function crash(kind, detail){
 }
 function resetAfterCrash(){
   $('crashCard').classList.add('hidden');
+  autoLand=false;
   if(training.active){ training.resetLesson(); }
   else { drone.x=drone.home.x; drone.z=drone.home.z; drone.y=MINI_SE.minAltAGL; drone.heading=0; drone.vx=drone.vz=drone.vy=0; drone.state='landed'; }
+  guardSpawn(); // a reset must never leave the drone inside a building
 }
 function stepFlight(dt){
   if(drone.state==='crashed') return;
@@ -1475,15 +1512,29 @@ function stepFlight(dt){
       else { drone.vy = Math.max(drone.vy, 0); }
     }
   }
-  // --- building collision: NO avoidance, contact = crash
+  // --- building collision: NO avoidance, contact = crash — but only when
+  // the drone ENTERS a box from outside. A box that appears around the
+  // drone (a cell streaming in late over the network) is not a crash:
+  // the spawn guard nudges it out instead (buildAndAddCell), and this
+  // check is the backstop for any path the guard misses. Creeping into
+  // a box slowly and then speeding up inside still crashes (_entered
+  // stays set until the drone leaves the box); flying into a building
+  // at speed crashes exactly as before.
   const speed = Math.hypot(drone.vx, drone.vz, drone.vy);
-  if(speed > 0.5){
-    for(const b of allBoxes()){
-      if(drone.x>b.minX-0.3 && drone.x<b.maxX+0.3 && drone.z>b.minZ-0.3 && drone.z<b.maxZ+0.3 && drone.y < b.h+0.3){
+  for(const b of allBoxes()){
+    const inside = drone.x>b.minX-0.3 && drone.x<b.maxX+0.3 && drone.z>b.minZ-0.3 && drone.z<b.maxZ+0.3 && drone.y < b.h+0.3;
+    if(inside){
+      if(!b._in) b._entered = true; // crossed the boundary this frame
+      b._in = true;
+      if(b._entered && speed > 0.5){
         crash('building', 'You flew into a building. The Mini SE has no forward obstacle avoidance — it cannot see walls.');
         return;
       }
+    } else {
+      b._in = false; b._entered = false;
     }
+  }
+  if(speed > 0.5){
     // training poles (lesson 6 + final)
     for(const p of training.poles){
       const d = Math.hypot(drone.x-p.x, drone.z-p.z);
@@ -2041,8 +2092,7 @@ let hudLast = 0;
 function updateHUD(now){
   if(now-hudLast<100) return; hudLast=now;
   const spec = modeSpec();
-  $('modePill').textContent = spec.label + (training.active?' · TRAINING':'');
-  $('modePill').className = 'pill' + (drone.mode==='sport'?' sport':drone.mode==='cine'?' cine':'');
+  updateModePill();
   const battFrac = drone.battery/(MINI_SE.flightMin*60);
   const battEl = $('battPill');
   battEl.textContent = '▮'.repeat(Math.ceil(battFrac*4)) + ' ' + fmtT(drone.battery);
@@ -2074,6 +2124,7 @@ function updateHUD(now){
 /* ================= fly-to / recenter ================= */
 function recenter(lat, lon, label){
   origin = {lat, lon};
+  autoLand=false; // a landing interrupted by a fly-to must not sink the next takeoff
   // Local conversions use the Melbourne latitude band; moving within
   // Victoria changes the lon scale by <0.5% — acceptable for v1.
   clearWorld();
@@ -2088,8 +2139,30 @@ function flyToInput(){
   const v = $('flyInput').value.trim();
   const m = v.match(/(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)/);
   if(!m){ setWarn('Type lat, lng — e.g. -37.8136, 144.9631', 2000, true); return; }
+  $('flyPanel').classList.add('hidden');
   recenter(parseFloat(m[1]), parseFloat(m[2]));
 }
+/* My location: start at the phone's exact GPS fix. Button only — never
+   auto-prompted on load. The fix goes through recenter() like any fly-to,
+   so the v1.4 spawn guard nudges it out of a building (your house) once
+   the cells load, and takeoff() checks again before climbing. */
+function flyToGPS(){
+  $('flyPanel').classList.add('hidden');
+  if(!navigator.geolocation){ setWarn('Geolocation is not available on this device', 3000, true); return; }
+  setWarn('Getting GPS…', 2000);
+  navigator.geolocation.getCurrentPosition(pos=>{
+    const acc = pos.coords.accuracy;
+    recenter(pos.coords.latitude, pos.coords.longitude, 'My location');
+    setWarn('GPS ±'+Math.round(acc)+' m — moved to My location', 5000);
+  }, err=>{
+    const msg = err.code===1
+      ? 'Location permission denied — allow location for this site to use My location'
+      : err.code===3 ? 'GPS timed out — try again with a clearer sky view'
+      : 'GPS unavailable — try again';
+    setWarn(msg, 4000, true);
+  }, {enableHighAccuracy:true, timeout:10000, maximumAge:0});
+}
+$('btnGPS').addEventListener('click', flyToGPS);
 $('btnFly').addEventListener('click', flyToInput);
 $('flyInput').addEventListener('keydown', e=>{ if(e.key==='Enter') flyToInput(); });
 document.querySelectorAll('#flyPanel [data-fly]').forEach(b=>{
@@ -2104,6 +2177,18 @@ $('btnPause').addEventListener('click', togglePause);
 $('btnMode').addEventListener('click', ()=>{
   training.setMode(training.active ? 'free' : 'train');
   if(!training.active) setWarn('Free Fly — crashes still count', 2000);
+});
+// tapping the mode pill cycles Normal -> Sport -> Cine -> Normal, same as
+// gamepad LB/RB (keyboard Shift/C are momentary instead)
+$('modePill').addEventListener('click', ()=>{ cycleMode(1); });
+// menu auto-hide: picking any menu item closes the menu (Fly-to opens the
+// fly panel instead — its own handler already hides the menu)
+document.querySelectorAll('#menuPanel button:not(#btnFlyPanel)').forEach(b=>{
+  b.addEventListener('click', ()=>{ $('menuPanel').classList.add('hidden'); });
+});
+// picking a preset closes the fly panel too
+document.querySelectorAll('#flyPanel [data-fly]').forEach(b=>{
+  b.addEventListener('click', ()=>{ $('flyPanel').classList.add('hidden'); });
 });
 $('btnCalib').addEventListener('click', ()=>{ refreshCalibMap(); $('calibCard').classList.remove('hidden'); });
 $('btnCalibClose').addEventListener('click', ()=>{ $('calibCard').classList.add('hidden'); calib=null; });
@@ -2138,7 +2223,7 @@ $('btnStartCredits').addEventListener('click', ()=>{ $('creditsCard').classList.
 $('btnLessonNext').addEventListener('click', ()=>{ training.startLesson(Math.min(7, training.lesson+1)); });
 $('btnLessonRetry').addEventListener('click', ()=>{ training.startLesson(training.lesson); });
 $('btnCrashRetry').addEventListener('click', resetAfterCrash);
-$('btnCrashFree').addEventListener('click', ()=>{ $('crashCard').classList.add('hidden'); training.setMode('free'); drone.x=drone.home.x; drone.z=drone.home.z; drone.y=MINI_SE.minAltAGL; drone.heading=0; drone.vx=drone.vz=drone.vy=0; drone.state='landed'; });
+$('btnCrashFree').addEventListener('click', ()=>{ $('crashCard').classList.add('hidden'); training.setMode('free'); autoLand=false; drone.x=drone.home.x; drone.z=drone.home.z; drone.y=MINI_SE.minAltAGL; drone.heading=0; drone.vx=drone.vz=drone.vy=0; drone.state='landed'; guardSpawn(); });
 $('btnPassNext').addEventListener('click', ()=>{ $('passCard').classList.add('hidden'); training.startLesson(Math.min(7, training.lesson+1)); });
 $('btnPassRetry').addEventListener('click', ()=>{ $('passCard').classList.add('hidden'); training.startLesson(training.lesson); });
 $('btnPassFree').addEventListener('click', ()=>{ $('passCard').classList.add('hidden'); training.setMode('free'); });
@@ -2239,7 +2324,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, version:'1.4.0'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, version:'1.4.2'};
 </script>
 </body>
 </html>
