@@ -1,11 +1,13 @@
-// djoogleearth v1.4.2 harness — preset spawns, spawn guard, street labels,
+// djoogleearth v1.4.4 harness — preset spawns, spawn guard, street labels,
 // delayed-pack takeoffs (v1.4 live defect), deliberate building crash
-// (real crashes must still fire), stale autoLand takeoff.
+// (real crashes must still fire), stale autoLand takeoff, v1.4.3 ground
+// no-fade (grass flicker fix), v1.4.4 satellite ground + fallback.
 // Run: node tools/tests/v14-harness.mjs
 //   (static server on 8901 must be running for the default local URL)
 // Live: DJE_URL=https://bthompson91.github.io/djoogleearth/ \
 //        DJE_PROXY=socks5://127.0.0.1:18080 node tools/tests/v14-harness.mjs
 import { createRequire } from 'module';
+import fs from 'fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('/home/hatch/workspace/whiteboard-audit/.browser-test/node_modules/playwright-core');
 const SHELL = '/home/hatch/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell';
@@ -39,7 +41,7 @@ page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message.split('\n')[0]))
 page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push('CONSOLE: ' + m.text().slice(0, 200)); });
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForSelector('#startCard .card', { timeout: 30000 });
-check('version is 1.4.2', await page.evaluate(() => window.__dje.version) === '1.4.2');
+check('version is 1.4.4', await page.evaluate(() => window.__dje.version) === '1.4.4');
 await page.click('#btnStartFree');
 await page.waitForTimeout(1000);
 
@@ -332,7 +334,214 @@ if (approach) {
   await ctxD.close();
 }
 
+// ---------- 8. v1.4.3: ground shapes do not fade (grass flicker fix) ----------
+// Video 2 proved the flicker: episodic green/tan bursts while hovering as
+// late cells fade in over 0.7 s; settled hover is pixel-frozen. Ground
+// shapes (park/urban/road/lines) now render at full opacity from birth;
+// only buildings (+ water) still fade.
+{
+  async function grabBack(pg) {
+    const b64 = await pg.evaluate(() => new Promise(res => {
+      requestAnimationFrame(() => {
+        const cv = document.querySelector('#scene canvas');
+        const gl = cv.getContext('webgl2') || cv.getContext('webgl');
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const px = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const out = new Uint8Array(w * h * 4);
+        for (let y = 0; y < h; y++) out.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+        let s = '';
+        for (let i = 0; i < out.length; i += 8192) s += String.fromCharCode.apply(null, out.subarray(i, i + 8192));
+        res({ w, h, b64: btoa(s) });
+      });
+    }));
+    return { w: b64.w, h: b64.h, px: Buffer.from(b64.b64, 'base64') };
+  }
+  function nearGroundChanged(a, b) {
+    const { w, h } = a;
+    const y0 = Math.floor(h * 0.60), y1 = Math.floor(h * 0.90);
+    const x0 = Math.floor(w * 0.20), x1 = Math.floor(w * 0.80);
+    let tot = 0, ch = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * w + x) * 4;
+      const d = Math.abs(a.px[i] - b.px[i]) + Math.abs(a.px[i + 1] - b.px[i + 1]) + Math.abs(a.px[i + 2] - b.px[i + 2]);
+      tot++;
+      if (d > 25) ch++;
+    }
+    return +(100 * ch / tot).toFixed(2);
+  }
+  // 8a. hover settled at Emu Road: near ground frozen between grabs 2 s apart
+  await page.evaluate(() => { window.__dje.recenter(-37.5527, 144.729, 'Emu Road'); });
+  await waitForCells(page, 20);
+  await page.waitForTimeout(3000);
+  await page.evaluate(() => {
+    const d = window.__dje.drone;
+    d.state = 'landed'; d.y = 28; d.heading = 85 * Math.PI / 180; d.gimbal = 0; d.vx = 0; d.vz = 0; d.vy = 0;
+  });
+  await page.waitForTimeout(1500);
+  const g1 = await grabBack(page);
+  await page.waitForTimeout(2000);
+  const g2 = await grabBack(page);
+  const hoverCh = nearGroundChanged(g1, g2);
+  check('v1.4.3 hover settled: near ground frozen (changed < 0.5%)', hoverCh < 0.5, { changedPct: hoverCh });
+
+  // 8b+8c. delayed packs: ground opaque from birth, buildings still fade —
+  // first on arrival, then again after teleporting +900 m east twice
+  // (streaming under motion, the phone's case). The check is per NEW cell
+  // (keys not present before the move): a whole-scene check would pass
+  // vacuously on old cells after a teleport. The building ramp itself was
+  // observed directly in probe /tmp/dje-grass9.mjs (opacity 0 -> 0.71 -> 1);
+  // swiftshader frames are ~1 s apart during the build burst, so a mid-ramp
+  // sample is timing luck — the harness asserts the fade mechanism instead
+  // (building material is a transparent fade material, ending at opacity 1).
+  async function pollArrival(pg, label, beforeKeys) {
+    let groundOpaque = false, bldgFadeMat = false, bldgFinal = null;
+    for (let i = 0; i < 200; i++) {
+      const s = await pg.evaluate((bk) => {
+        const beforeSet = new Set(bk);
+        const out = { cells: window.__dje.cells.size, fading: 0, newSeen: 0, parkOk: false, bldgFade: false, bldgOp: null };
+        for (const [k, c] of window.__dje.cells) {
+          if (c.fade < 1) out.fading++;
+          if (beforeSet.has(k)) continue;
+          out.newSeen++;
+          c.group.traverse(o => {
+            const m = o.material;
+            if (!m || !m.userData || !m.userData.isCellClone) return;
+            const hex = m.color ? m.color.getHex() : 0;
+            if (hex === 0x4d7a35 && m.opacity === 1 && !m.transparent) out.parkOk = true;
+            if (hex === 0xb8a88e) { if (m.transparent) out.bldgFade = true; out.bldgOp = +m.opacity.toFixed(2); }
+          });
+        }
+        return out;
+      }, beforeKeys);
+      if (s.parkOk) groundOpaque = true;
+      if (s.bldgFade) bldgFadeMat = true;
+      if (s.bldgOp !== null) bldgFinal = s.bldgOp;
+      if (s.newSeen > 0 && s.fading === 0 && s.cells >= 25) break;
+      await pg.waitForTimeout(100);
+    }
+    check(`v1.4.3 ${label}: ground opaque from birth while cells fade in`, groundOpaque, { groundOpaque });
+    check(`v1.4.3 ${label}: buildings still fade (transparent fade material, end opacity 1)`, bldgFadeMat && bldgFinal === 1, { bldgFadeMat, bldgFinal });
+  }
+  async function cellKeys(pg) {
+    return pg.evaluate(() => [...window.__dje.cells.keys()]);
+  }
+  const ctx3 = await browser.newContext({ viewport: { width: 800, height: 500 } });
+  const pg = await ctx3.newPage();
+  pg.on('pageerror', e => errors.push('FADE PAGEERROR: ' + e.message.split('\n')[0]));
+  await pg.route('**/data/packs/*.b64', route => setTimeout(() => route.continue(), 3000));
+  await pg.goto(URL, { waitUntil: 'load', timeout: 60000 });
+  await pg.waitForSelector('#startCard .card', { timeout: 30000 });
+  await pg.click('#btnStartFree');
+  await pg.waitForTimeout(500);
+  await pg.evaluate(() => { window.__dje.recenter(-37.5527, 144.729, 'Emu Road'); });
+  await pollArrival(pg, 'delayed arrival', []);
+  for (const hop of [1, 2]) {
+    const before = await cellKeys(pg);
+    await pg.evaluate(() => { window.__dje.drone.x += 900; });
+    await pollArrival(pg, `teleport +900 m east x${hop}`, before);
+  }
+  await ctx3.close();
+}
+
+// ---------- 9. v1.4.4: satellite ground loads; blocked fetch falls back ----------
+// The sandbox headless browser cannot CONNECT to Esri (the egress proxy
+// blocks its tunnel — curl/node fetch work, the browser's does not), so the
+// load check serves REAL Esri tile bytes (downloaded with node fetch, cached
+// in /tmp/dje-sat-tiles/) via route interception. That exercises the app's
+// whole fetch -> Blob -> ImageBitmap -> canvas -> texture -> plane path
+// with genuine imagery; the raw TLS connection to Esri is verified by curl
+// (200, real 256x256 JPEG). On the user's phone the fetch goes direct.
+// 9a. tiles load: satellite active, plane visible, park/urban hidden, roads stay.
+// 9b. tiles blocked: satellite inactive, plane hidden, park/urban visible, no errors.
+{
+  const SAT_DIR = '/tmp/dje-sat-tiles';
+  async function ensureSatTiles() {
+    fs.mkdirSync(SAT_DIR, { recursive: true });
+    const missing = [];
+    for (let y = 80411; y <= 80418; y++) for (let x = 118273; x <= 118280; x++) {
+      if (!fs.existsSync(`${SAT_DIR}/${y}_${x}.jpg`)) missing.push([y, x]);
+    }
+    for (let i = 0; i < missing.length; i += 8) {
+      await Promise.all(missing.slice(i, i + 8).map(async ([y, x]) => {
+        const resp = await fetch(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/17/${y}/${x}`);
+        if (!resp.ok) throw new Error(`sat tile ${y}/${x}: HTTP ${resp.status}`);
+        fs.writeFileSync(`${SAT_DIR}/${y}_${x}.jpg`, Buffer.from(await resp.arrayBuffer()));
+      }));
+    }
+    return 64 - missing.length;
+  }
+  async function satState(pg) {
+    return pg.evaluate(() => {
+      let park = 0, parkHidden = 0, urban = 0, urbanHidden = 0, road = 0;
+      window.__dje.scene.traverse(o => {
+        const m = o.material;
+        if (!m || !m.color) return;
+        const hex = m.color.getHex();
+        if (hex === 0x4d7a35) { park++; if (!o.visible) parkHidden++; }
+        else if (hex === 0x8a8578) { urban++; if (!o.visible) urbanHidden++; }
+        else if (hex === 0x3c3f44) road++;
+      });
+      return { active: window.__dje.satActive, loaded: window.__dje.satLoaded, planeVisible: window.__dje.satMesh.visible, park, parkHidden, urban, urbanHidden, road };
+    });
+  }
+  const cached = await ensureSatTiles();
+  check('v1.4.4 satellite fixtures: 64 real Esri tiles available', cached >= 0 && fs.readdirSync(SAT_DIR).filter(f => f.endsWith('.jpg')).length === 64, { cached });
+  // 9a. tiles served -> satellite on
+  {
+    const ctx4 = await browser.newContext({ viewport: { width: 800, height: 500 } });
+    const pg = await ctx4.newPage();
+    pg.on('pageerror', e => errors.push('SAT PAGEERROR: ' + e.message.split('\n')[0]));
+    await pg.route('**/server.arcgisonline.com/**', route => {
+      const m = route.request().url().match(/\/tile\/(\d+)\/(\d+)\/(\d+)/);
+      if (!m) return route.abort();
+      const [, z, y, x] = m;
+      const p = `${SAT_DIR}/${y}_${x}.jpg`;
+      return fs.existsSync(p) ? route.fulfill({ path: p, contentType: 'image/jpeg' }) : route.abort();
+    });
+    await pg.goto(URL, { waitUntil: 'load', timeout: 60000 });
+    await pg.waitForSelector('#startCard .card', { timeout: 30000 });
+    await pg.click('#btnStartFree');
+    await pg.waitForTimeout(500);
+    await pg.evaluate(() => {
+      const d = window.__dje.drone;
+      d.state = 'landed'; d.y = 28; d.heading = 0; d.gimbal = 0;
+    });
+    let s = null;
+    for (let i = 0; i < 40; i++) {
+      s = await satState(pg);
+      if (s.active && s.loaded >= 10) break;
+      await pg.waitForTimeout(2000);
+    }
+    check('v1.4.4 satellite loads: active, plane visible, >=10 tiles', s.active && s.planeVisible && s.loaded >= 10, s);
+    check('v1.4.4 satellite on: park/urban hidden, roads still visible', s.park > 0 && s.parkHidden === s.park && s.urban > 0 && s.urbanHidden === s.urban && s.road > 0, s);
+    await pg.screenshot({ path: '/tmp/dje-v14/sat-28m.png', timeout: 120000 });
+    await ctx4.close();
+  }
+  // 9b. tiles blocked -> fallback to procedural, no errors
+  {
+    const ctx5 = await browser.newContext({ viewport: { width: 800, height: 500 } });
+    const pg = await ctx5.newPage();
+    pg.on('pageerror', e => errors.push('SATFALLBACK PAGEERROR: ' + e.message.split('\n')[0]));
+    await pg.route('**/server.arcgisonline.com/**', route => route.abort());
+    await pg.goto(URL, { waitUntil: 'load', timeout: 60000 });
+    await pg.waitForSelector('#startCard .card', { timeout: 30000 });
+    await pg.click('#btnStartFree');
+    await pg.waitForTimeout(500);
+    await pg.evaluate(() => {
+      const d = window.__dje.drone;
+      d.state = 'landed'; d.y = 28; d.heading = 0; d.gimbal = 0;
+    });
+    await pg.waitForTimeout(12000);
+    const s = await satState(pg);
+    check('v1.4.4 satellite blocked: inactive, plane hidden (procedural fallback)', !s.active && !s.planeVisible, s);
+    check('v1.4.4 satellite blocked: park/urban visible again', s.park > 0 && s.parkHidden === 0 && s.urban > 0 && s.urbanHidden === 0, s);
+    await pg.screenshot({ path: '/tmp/dje-v14/sat-fallback.png', timeout: 120000 });
+    await ctx5.close();
+  }
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 await browser.close();
-console.log(`\nv1.4.2 harness: ${pass} pass, ${fail} fail`);
+console.log(`\nv1.4.4 harness: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

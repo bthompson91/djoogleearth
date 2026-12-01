@@ -210,47 +210,114 @@ proved too sparse in the live check — nearest midpoint 130–150 m from
 most spawns, nothing readable. See the size/density table in
 `tools/labels.py`.
 
-### Ground flicker — investigated, not reproduced (1 Dec 2026)
+### Ground flicker — root-caused and fixed in v1.4.3 (2 Dec 2026)
 
 A report of ground textures flickering in and out on a real iPhone was
 investigated headless (`tools/tests/flicker-probe*.mjs`, back-buffer reads
-in the page). Four mechanisms were measured and ruled out: z-fighting
-between the ground plane and the flat vector shapes (0 speckle pixels in
-the distant-ground band, unchanged by `camera.near` 0.1 → 1.0),
+in the page). Four mechanisms were measured and ruled out first:
+z-fighting between the ground plane and the flat vector shapes (0 speckle
+pixels in the distant-ground band, unchanged by `camera.near` 0.1 → 1.0),
 transparent-pass sorting (flipping cell materials opaque after their fade
 changed nothing), noise aliasing (a sub-pixel camera move changed 1.39%
 of far-band pixels with the procedural noise on vs 1.61% with flat
 replacement materials — the noise makes no difference), and the cell fade
-itself (static control frames are pixel-identical). No rendering change
-was made on an unverified theory. If it still flickers on the phone, the
-useful next evidence is a short screen recording: whether it flickers
-while hovering still or only while moving, and over roads, grass, or
-water — that distinguishes streaming/fade from a phone-GPU effect,
-which headless Chromium cannot reproduce.
+itself (static control frames are pixel-identical). The user narrowed it
+on 1 Dec: specifically the **grass** texture.
 
-The user narrowed it on 1 Dec: specifically the **grass** texture. Three
-more headless probes (screenshot pixel-diff, MCG/Yarra Park, FPV at 2 m
-as well as 10 m) still could not reproduce a repeated in-and-out flicker:
-hovering still the ground band is **0.00% changed** over 4 s at both
-heights; moving 0.5 m changes 1–4% of ground pixels with a small mean
-difference — smooth motion of the noise texture, not a flip; returning
-to the exact same camera position reproduces the exact same frame
-(**0.00%**, so the rendering is deterministic — no z-fight or sort-order
-randomness); replacing the procedural noise with flat colours drops the
-motion change 3–4×, confirming the small motion change is the noise
-itself moving, and at phone pixel density (deviceScaleFactor 2) the still
-frame is still 0.00% in the ground band. The one large grass change any
-probe found is the **cell fade-in while streaming**: with pack fetches
-delayed 3 s (slow phone network), 83% of ground pixels change (mean
-difference 37) as the 25 cells arrive and their park polygons fade in
-over the ground plane — then 0.00% per second once loaded. So the prime
-suspect is the park-grass fade-in over ground-grass as new cells stream
-in while flying, which headless can only see once per cell, not
-repeatedly. No code change was made for this: shortening or removing the
-fade would trade a gradual grass change for a hard pop, and the two
-grasses look different by design. The screen recording (hovering still
-vs moving, grass vs roads vs water) is still the evidence that would
-settle whether it is the streaming fade or a phone-GPU-only effect.
+Two phone screen recordings then settled it. Video 1 (freeway, ALT
+15.7 m) showed the hover frozen (0.35–1.20 meanDiff) and suggested the
+flicker was movement-only. Video 2 (8.9 s, Emu Road, ALT 27.9 m, hover
+4.7–7.1 s) corrected that: while hovering, the scene changes in episodic
+0.5 s bursts — 6.0→6.5 s meanDiff 2.23, 3.7% of pixels changed (76%
+green), concentrated in the bottom ground band (8.8%) and on building
+rooftops; 7.0→7.5 s meanDiff 2.65, 4.9% changed (76% tan). A shift test
+(dx,dy −3..3) found best alignment (0,0) — the camera is static and the
+texture itself changes over time.
+
+Headless reproduction (`/tmp/dje-grass7.mjs`, `/tmp/dje-grass8.mjs`)
+confirmed the mechanism: hovering settled at Emu Road the near ground is
+**0.00% changed** over 10 s and over 60+ s (only the sky clouds drift,
+meanDiff ~2–4 in the sky band, intended animation), but with pack
+fetches delayed 3 s (slow phone network) the 25 arriving cells change
+the near ground **77–100% (meanDiff 29–34)** as their park/urban/road
+polygons fade in over the base ground plane, then it is frozen again.
+One arrival event, then frozen — exactly video 2's bursts, one per
+late-arriving cell/pack (a park-heavy cell reads green, an urban-heavy
+one tan).
+
+**Root cause: the 0.7 s cell fade, applied to flat ground shapes as well
+as buildings.** It was meant to stop 3D boxes popping, but it made every
+late cell's grass/tan polygons animate in over the base ground — a slow,
+eye-catching change, repeated per cell as they stream in. That is the
+"in and out" the user sees: grass appearing where plain ground was,
+patch by patch, shortly after flying somewhere new.
+
+**Fix (v1.4.3): ground shapes do not fade.** `cellCloneMat(base, kind,
+fade)` — park, urban, road and line ribbons are created with
+`fade=false` (opaque, opacity 1 from birth, not in `fadeMats`); buildings
+(+ water) keep the 0.7 s fade. A flat polygon appearing in one frame is
+far less visible than a 0.7 s animated change, and the settled render is
+unchanged (post-fix settled frame vs pre-fix: far ground 1.66% / near
+ground 0.84% changed, small edge deltas from run-to-run raster jitter;
+within a run the settled frame is 0.00%). Verified headless: while
+buildings ramp 0 → 0.71 → 1, park/road/urban/line are opacity 1,
+transparent=false from the first poll where cells exist; the v14 harness
+now checks this on arrival and again after teleporting +900 m east twice
+(section 8), plus a settled-hover frozen-ground check. Still needs the
+user's real iPhone to confirm — the headless evidence is strong, but his
+phone's network and GPU are the final judge.
+
+### Satellite ground — v1.4.4 (2 Dec 2026)
+
+The procedural ground texture is replaced by real satellite imagery where
+the network reaches it. Source: Esri World Imagery
+(`server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+free, no API key, attribution in the Credits panel). z17 tiles (256 px,
+~241 m at Melbourne latitude) are drawn into a 2048×2048 canvas covering
+an 8×8-tile region (~1.9 km) centred on the drone's tile; the plane is
+tile-aligned (it snaps by one tile when the drone crosses a boundary), so
+the imagery never slides against the world. Tiles are cached in memory
+and in IndexedDB (`dje-sat`, its own database so the building-cell cache
+is untouched), so a flown area loads instantly on the next visit and works
+offline once cached. Fetches run at most 6 in flight, centre-first, with
+an 8 s timeout; a failed tile is not retried for 60 s.
+
+While any tile in the region is loaded, the flat park/urban vector shapes
+are hidden — the imagery already shows the real land cover, and leaving
+the tan/green polygons on would paint over the houses and grass. Roads,
+centre/edge lines, buildings, water and street labels stay on top (the
+dark road ribbons line up with the roads in the imagery — checked
+visually at Braybrook, ALT 28 m and 110 m). The canvas edges fade to
+transparent over an 8% band so the imagery blends into the procedural
+ground instead of ending in a hard rectangle.
+
+**Fallback (the critical requirement):** if no tile loads — offline,
+blocked, timeout — the satellite plane stays hidden and the park/urban
+shapes stay visible, so the sim looks exactly like v1.4.3. A failed tile
+never blocks the game, and a partially-loaded region shows imagery where
+tiles arrived and procedural ground where they didn't. The satellite
+stays active while a new region's tiles are still streaming in, so the
+shapes don't pop back during the load.
+
+**Bug found during verification:** the first edge-fade implementation
+applied four separate `destination-in` gradient fills, one per edge —
+each pass erased everything outside its own band, so the canvas ended up
+empty and the sim showed bare procedural ground with the park/urban
+shapes hidden. Fixed by building the fade once on a separate mask canvas
+(white, edges erased with `destination-out`) and applying it in a single
+`destination-in` draw.
+
+**Verification notes:** the sandbox headless browser cannot CONNECT to
+Esri (its egress proxy blocks the browser's tunnel — curl and node fetch
+reach it fine, 200, real 256×256 JPEG), so the harness serves the real
+tile bytes via route interception, which exercises the app's whole
+fetch → Blob → ImageBitmap → canvas → texture → plane path. The raw TLS
+connection from a browser is therefore unproven headless; the user's
+phone (normal network, no sandbox proxy) is what settles whether Esri
+loads there. **Limits:** the imagery covers ~1.9 km around the drone and
+blends to procedural ground beyond it (visible as a soft edge at high
+altitude); z17 only — z18 for low altitude is a possible follow-up if
+phone memory stays sane.
 
 ## Texturing — the shaders from the FPS chat
 

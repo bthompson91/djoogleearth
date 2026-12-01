@@ -30,7 +30,7 @@ const browser = await chromium.launch({ executablePath: SHELL, args: ['--enable-
 // ---------- desktop: boot + baked Braybrook + regressions ----------
 {
   const { page, ctx, errors } = await newPage(browser, false);
-  check('boot: __dje v1.4.2', await page.evaluate(() => window.__dje && window.__dje.version === '1.4.2'));
+  check('boot: __dje v1.4.4', await page.evaluate(() => window.__dje && window.__dje.version === '1.4.4'));
   await page.click('#btnStartFree');
   await page.waitForTimeout(3000);
   const st1 = await page.evaluate(() => ({ cells: [...window.__dje.cells.keys()], stats: window.__dje.worldStats, status: document.getElementById('status')?.textContent }));
@@ -79,6 +79,11 @@ const browser = await chromium.launch({ executablePath: SHELL, args: ['--enable-
   // mid-ramp for 2 s, and the fade loop sets opacity from a continuous
   // wall-clock ramp every frame, so on a 60 fps phone it renders ~42
   // intermediate frames.
+  // The end is polled, not fixed-waited: the fade only advances on
+  // rendered frames, and a 25-cell build burst in swiftshader can delay
+  // a cell's first render past a fixed 2 s wait (that flaked this check
+  // once with endMin 0 on a healthy build). Poll until every cell's fade
+  // is 1 (max 10 s); a material stuck at 0 still fails the check.
   await page.evaluate(() => { window.__dje.recenter(-37.7831, 144.8696); });
   const effJs = `(() => {
     const eff = o => (o.material && o.material.uniforms && o.material.uniforms.uFade) ? o.material.uniforms.uFade.value : (o.material && o.material.transparent && o.material.opacity !== undefined) ? o.material.opacity : 1;
@@ -104,6 +109,15 @@ const browser = await chromium.launch({ executablePath: SHELL, args: ['--enable-
     await page.waitForTimeout(250);
   }
   await page.waitForTimeout(2000); // longer than the 0.7 s fade
+  for (let i = 0; i < 40; i++) {
+    const done = await page.evaluate(() => {
+      let n = 0;
+      for (const [, c] of window.__dje.cells) { if (c.fade >= 1) n++; }
+      return { n, total: window.__dje.cells.size };
+    });
+    if (done.total >= 25 && done.n >= done.total) break;
+    await page.waitForTimeout(250);
+  }
   const fadeEnd = await page.evaluate(effJs);
   const fade = { cellsSeen: ringN, startMin: firstMin, naturalMidRampCells: naturalMid.size, endMin: fadeEnd.endMin };
   check('fade: fresh cells ramp opacity 0->1 (not a hard pop)', fade.startMin < 0.99 && fade.endMin >= 0.99, fade);

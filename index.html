@@ -285,6 +285,7 @@
   <div class="card">
     <h1>Credits</h1>
     <p>Map data: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, under the Open Database License. Buildings, roads, parks and water are baked into the app from OpenStreetMap data, so it works offline — no live map connection needed where you fly. Building heights are estimated where OpenStreetMap has no height or floor count.</p>
+    <p>Satellite imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community — <a href="https://www.esri.com/en-us/arcgis/products/arcgis-online" target="_blank" rel="noopener">Esri World Imagery</a>. It streams in where the network reaches it; where it doesn't, the app falls back to the built-in procedural ground, so flying never depends on it.</p>
     <p>Water &amp; ground textures: adapted from gokayfem/glsl-studies and jeantimex/threejs-water (MIT) — see CREDITS.md.</p>
     <p>This sim exists because a crash meant a front-arm replacement — learn the limits here first.</p>
     <div class="row" style="display:flex;gap:8px;margin-top:12px"><button id="btnCreditsClose" class="primary">Close</button></div>
@@ -509,6 +510,223 @@ const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), groundMat
 groundMesh.geometry.rotateX(-Math.PI/2);
 groundMesh.position.set(0, 0, 0);
 scene.add(groundMesh);
+
+/* ---- satellite ground (v1.4.4): Esri World Imagery draped on the floor.
+   z17 tiles (256 px, ~241 m at Melbourne latitude) drawn into a 2048x2048
+   canvas covering an 8x8-tile region centred on the drone's tile. The plane
+   is tile-aligned — it snaps by one tile when the drone crosses a boundary —
+   so the imagery never slides against the world. Tiles are cached in memory
+   + IndexedDB ('dje-sat', same pattern as the building cells), so a flown
+   area loads instantly next visit and works offline once cached.
+   When any tile in the region is loaded, the flat park/urban vector shapes
+   are hidden (the imagery already shows the real land cover — leaving the
+   tan/green polygons on would paint over the houses and grass); roads,
+   lines, buildings, water and labels stay on top. When no tile loads
+   (offline / blocked / timeout), the satellite plane stays hidden and the
+   vector shapes stay visible — the sim looks exactly like v1.4.3. ---- */
+const SAT_Z = 17, SAT_N = 8, SAT_PX = 256;
+const SAT_URL = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+const satCanvas = document.createElement('canvas');
+satCanvas.width = satCanvas.height = SAT_N * SAT_PX;
+const satCtx = satCanvas.getContext('2d');
+/* edge-fade mask, built once: opaque in the middle, fading to transparent
+   in an 8% band at each edge, so the imagery blends into the procedural
+   ground instead of ending in a hard rectangle. (It must be a separate
+   canvas applied in ONE destination-in drawImage: four destination-in
+   gradient fills would each erase everything outside their own band and
+   leave the canvas empty — the bug that made v1.4.4's first render show
+   bare procedural ground with the park/urban shapes hidden.) */
+const satMaskCanvas = document.createElement('canvas');
+satMaskCanvas.width = satMaskCanvas.height = SAT_N * SAT_PX;
+(function satBuildMask(){
+  const W = satMaskCanvas.width, H = satMaskCanvas.height, F = 0.08;
+  const c = satMaskCanvas.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+  c.globalCompositeOperation = 'destination-out';
+  let g = c.createLinearGradient(0, 0, W * F, 0);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.fillRect(0, 0, W * F, H);
+  g = c.createLinearGradient(W, 0, W * (1 - F), 0);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.fillRect(W * (1 - F), 0, W * F, H);
+  g = c.createLinearGradient(0, 0, 0, H * F);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.fillRect(0, 0, W, H * F);
+  g = c.createLinearGradient(0, H, 0, H * (1 - F));
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.fillRect(0, H * (1 - F), W, H * F);
+  c.globalCompositeOperation = 'source-over';
+})();
+const satTex = new THREE.CanvasTexture(satCanvas);
+satTex.colorSpace = THREE.SRGBColorSpace;
+satTex.anisotropy = 4;
+const satMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ map: satTex, transparent: true, depthWrite: false })
+);
+satMesh.geometry.rotateX(-Math.PI/2);
+satMesh.visible = false;
+scene.add(satMesh);
+const satMem = new Map();    // "z/x/y" -> ImageBitmap (loaded tile)
+const satFailed = new Map(); // "z/x/y" -> performance.now() of last failure
+const satInflight = new Set();
+let satActive = false, satEverLoaded = false, satLoadedInRegion = 0, satRegion = null;
+/* satellite tile cache: its own IndexedDB database, so the building-cell
+   cache ('dje-cells') is never touched or version-bumped. */
+const SAT_IDB_NAME = 'dje-sat', SAT_IDB_STORE = 'tiles';
+let satIdb = null;
+const satIdbReady = new Promise(res => {
+  if (!('indexedDB' in window)) return res(null);
+  const rq = indexedDB.open(SAT_IDB_NAME, 1);
+  rq.onupgradeneeded = () => { rq.result.createObjectStore(SAT_IDB_STORE); };
+  rq.onsuccess = () => { satIdb = rq.result; res(satIdb); };
+  rq.onerror = () => res(null);
+});
+function satIdbGet(key){
+  return satIdbReady.then(() => new Promise(res => {
+    if (!satIdb) return res(null);
+    try {
+      const rq = satIdb.transaction(SAT_IDB_STORE, 'readonly').objectStore(SAT_IDB_STORE).get(key);
+      rq.onsuccess = () => res(rq.result || null);
+      rq.onerror = () => res(null);
+    } catch (e) { res(null); }
+  }));
+}
+function satIdbPut(key, blob){
+  satIdbReady.then(() => { try { if (satIdb) satIdb.transaction(SAT_IDB_STORE, 'readwrite').objectStore(SAT_IDB_STORE).put(blob, key); } catch (e) {} });
+}
+function satTileFromLL(lat, lon){
+  const n = Math.pow(2, SAT_Z);
+  const x = Math.floor((lon + 180) / 360 * n);
+  const latRad = lat * Math.PI / 180;
+  const y = Math.floor((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n);
+  return { x, y };
+}
+function satTileToLL(x, y){ // NW corner of tile (x, y)
+  const n = Math.pow(2, SAT_Z);
+  const lon = x / n * 360 - 180;
+  const latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n)));
+  return { lat: latRad * 180 / Math.PI, lon };
+}
+function satEdgeFade(){
+  // one destination-in draw of the prebuilt mask (see above): the middle
+  // stays opaque, the edges fade to transparent.
+  satCtx.globalCompositeOperation = 'destination-in';
+  satCtx.drawImage(satMaskCanvas, 0, 0);
+  satCtx.globalCompositeOperation = 'source-over';
+}
+function satRedraw(){
+  if (!satRegion) return;
+  const { x0, y0 } = satRegion;
+  satCtx.clearRect(0, 0, satCanvas.width, satCanvas.height);
+  for (let dy = 0; dy < SAT_N; dy++) for (let dx = 0; dx < SAT_N; dx++) {
+    const bmp = satMem.get(SAT_Z + '/' + (x0 + dx) + '/' + (y0 + dy));
+    if (bmp) satCtx.drawImage(bmp, dx * SAT_PX, dy * SAT_PX);
+  }
+  satEdgeFade();
+  satTex.needsUpdate = true;
+  satRefreshActive();
+}
+function satApplyCellVisibility(cell){
+  // park + urban are the flat land-cover shapes the imagery replaces;
+  // roads, lines, buildings and water stay visible on top of it.
+  cell.group.traverse(o => {
+    const m = o.material;
+    if (!m || !m.color) return;
+    const hex = m.color.getHex();
+    if (hex === 0x4d7a35 || hex === 0x8a8578) o.visible = !satActive;
+  });
+}
+function satSetActive(on){
+  if (on === satActive) return;
+  satActive = on;
+  satMesh.visible = on;
+  for (const [, cell] of cells) satApplyCellVisibility(cell);
+}
+function satRefreshActive(){
+  if (!satRegion) { satSetActive(false); return; }
+  const { x0, y0 } = satRegion;
+  let loaded = 0, inflight = 0;
+  for (let dy = 0; dy < SAT_N; dy++) for (let dx = 0; dx < SAT_N; dx++) {
+    const k = SAT_Z + '/' + (x0 + dx) + '/' + (y0 + dy);
+    if (satMem.has(k)) loaded++;
+    else if (satInflight.has(k)) inflight++;
+  }
+  satLoadedInRegion = loaded;
+  // stay active while the new region's tiles are still streaming in (so the
+  // park/urban shapes don't pop back while the imagery loads); go inactive
+  // only once the region has settled with nothing loaded — that is the
+  // offline/blocked fallback, and the shapes come back with it.
+  satSetActive(loaded > 0 || (satEverLoaded && inflight > 0));
+}
+async function satLoadTile(key, x, y){
+  if (satMem.has(key) || satInflight.has(key)) return;
+  const failedAt = satFailed.get(key);
+  if (failedAt && performance.now() - failedAt < 60000) return;
+  satInflight.add(key);
+  try {
+    let blob = await satIdbGet(key);
+    if (!blob) {
+      const ctl = new AbortController();
+      const to = setTimeout(() => ctl.abort(), 8000);
+      let resp;
+      try { resp = await fetch(SAT_URL(SAT_Z, x, y), { signal: ctl.signal }); }
+      finally { clearTimeout(to); }
+      if (!resp || !resp.ok) throw new Error('sat fetch ' + (resp ? resp.status : 'no response'));
+      blob = await resp.blob();
+      satIdbPut(key, blob);
+    }
+    const bmp = await createImageBitmap(blob);
+    satMem.set(key, bmp);
+    satEverLoaded = true;
+    satFailed.delete(key);
+    // bound the in-memory tile cache (64 tiles per region); evict the
+    // oldest tiles that aren't in the current region first.
+    while (satMem.size > 160) {
+      let evicted = false;
+      for (const k of satMem.keys()) {
+        if (!satRegion || !k.startsWith(SAT_Z + '/')) continue;
+        const [, kx, ky] = k.split('/').map(Number);
+        if (kx < satRegion.x0 || kx >= satRegion.x0 + SAT_N || ky < satRegion.y0 || ky >= satRegion.y0 + SAT_N) {
+          satMem.get(k).close(); satMem.delete(k); evicted = true; break;
+        }
+      }
+      if (!evicted) break;
+    }
+    satRedraw();
+  } catch (e) {
+    satFailed.set(key, performance.now());
+  } finally {
+    satInflight.delete(key);
+  }
+}
+function updateSatellite(){
+  const ll = localToLL(drone.x, drone.z);
+  const t = satTileFromLL(ll.lat, ll.lon);
+  const x0 = t.x - 3, y0 = t.y - 3; // drone's tile is 4th of 8
+  if (!satRegion || satRegion.x0 !== x0 || satRegion.y0 !== y0) {
+    satRegion = { x0, y0 };
+    const nw = satTileToLL(x0, y0), se = satTileToLL(x0 + SAT_N, y0 + SAT_N);
+    const p0 = llToLocal(nw.lat, nw.lon), p1 = llToLocal(se.lat, se.lon);
+    satMesh.position.set((p0.x + p1.x) / 2, 0.05, (p0.z + p1.z) / 2);
+    satMesh.scale.set(Math.abs(p1.x - p0.x), 1, Math.abs(p1.z - p0.z));
+    satRedraw();
+  }
+  // fetch the region's missing tiles, centre-first (the drone's tile and
+  // its neighbours matter most), at most 6 in flight at once.
+  const want = [];
+  for (let dy = 0; dy < SAT_N; dy++) for (let dx = 0; dx < SAT_N; dx++) {
+    const cx = Math.abs(dx - 3.5), cy = Math.abs(dy - 3.5);
+    want.push({ dx, dy, d: cx * cx + cy * cy });
+  }
+  want.sort((a, b) => a.d - b.d);
+  for (const w of want) {
+    if (satInflight.size >= 6) break;
+    const x = x0 + w.dx, y = y0 + w.dy, k = SAT_Z + '/' + x + '/' + y;
+    if (!satMem.has(k) && !satInflight.has(k)) satLoadTile(k, x, y);
+  }
+  satRefreshActive();
+}
 
 /* ---- water: swell + rain rings + swash foam + caustics (ShaderMaterial).
    Fragment-only normals from elevation()/smallWaves() derivatives, so the
@@ -1029,12 +1247,16 @@ function overpassToCanonical(cx, cy, data){
   }
   return canon;
 }
-/* per-cell material clones: the cell fades in by ramping opacity, so shared
-   materials can't be used. Re-applies textured() (clone() drops it). */
-function cellCloneMat(base, kind){
+/* per-cell material clones. Buildings fade in (a 3D box popping is jarring),
+   but flat ground shapes do NOT fade: v1.4.3 proved the 0.7 s fade of park /
+   urban / road polygons over the base ground is the grass flicker the user
+   sees on his phone (video 2: episodic green/tan bursts while hovering as
+   late cells fade in, settled hover pixel-frozen). A flat polygon appearing
+   in one frame is far less visible than a 0.7 s animated change. */
+function cellCloneMat(base, kind, fade=true){
   const m = base.clone();
   if(kind!==undefined) textured(m, kind);
-  m.transparent = true; m.opacity = 0;
+  if(fade){ m.transparent = true; m.opacity = 0; }
   m.userData.isCellClone = true;
   return m;
 }
@@ -1122,10 +1344,15 @@ function buildCellGroup(cx, cy, canon){
   addMesh(bldgGeos, cellCloneMat(buildingMat, 0), true);
   addMesh(waterGeos, wm, false);
   ribbonMesh(riverPos, wm, false);
-  addMesh(parkGeos, cellCloneMat(parkMat, 1), true);
-  addMesh(urbanGeos, cellCloneMat(urbanMat, 4), true);
-  ribbonMesh(roadPos, cellCloneMat(roadMat, 2), true);
-  ribbonMesh(linePos, cellCloneMat(lineMat), true);
+  // ground shapes render at full opacity from birth (v1.4.3, no fade — see
+  // cellCloneMat): the fade is only for buildings (+ water), which pop.
+  addMesh(parkGeos, cellCloneMat(parkMat, 1, false), false);
+  addMesh(urbanGeos, cellCloneMat(urbanMat, 4, false), false);
+  ribbonMesh(roadPos, cellCloneMat(roadMat, 2, false), false);
+  ribbonMesh(linePos, cellCloneMat(lineMat, undefined, false), false);
+  // satellite ground (v1.4.4): a new cell's park/urban shapes hide while
+  // satellite imagery is active — the imagery already shows the land cover.
+  if (satActive) satApplyCellVisibility({ group });
   return {group, boxes, feats, fade:0, fadeStart:0, fadeMats}; // fadeStart set on first render (below) — a 25-cell pack burst can take longer than the 0.7 s fade to build, so a build-time start would let early cells expire to full opacity before ever rendering (a pop, not a fade).
 }
 /* flat ribbon strip along a polyline, at height y */
@@ -2124,6 +2351,7 @@ function updateHUD(now){
 /* ================= fly-to / recenter ================= */
 function recenter(lat, lon, label){
   origin = {lat, lon};
+  satRegion = null; // satellite plane is positioned in local coords — it must re-snap to the new origin
   autoLand=false; // a landing interrupted by a fly-to must not sink the next takeoff
   // Local conversions use the Melbourne latitude band; moving within
   // Victoria changes the lon scale by <0.5% — acceptable for v1.
@@ -2298,16 +2526,18 @@ function frame(now){
     stepFlight(dt);
     training.tick(dt);
     calibTick();
-    if(now-tileT>700){ tileT=now; updateCells(); updateLabels(); }
+    if(now-tileT>700){ tileT=now; updateCells(); updateLabels(); updateSatellite(); }
     updateHUD(now);
   }
-  // cell fade-in: new geometry ramps from invisible over ~0.7 s of WALL time,
-  // never pops. (Wall time, not dt: dt is clamped to 0.05 s for the flight
-  // model, so a dt-driven fade would take 7+ s on a slow frame rate. And
-  // performance.now(), not the rAF timestamp: a queued frame can carry a
-  // stale timestamp from before the cell existed, which went negative.
-  // fadeStart is set on the first frame the cell renders, not at build:
-  // a 25-cell pack burst can take longer than 0.7 s to build.)
+  // building/water fade-in: new 3D geometry ramps from invisible over ~0.7 s
+  // of WALL time, never pops. (Wall time, not dt: dt is clamped to 0.05 s
+  // for the flight model, so a dt-driven fade would take 7+ s on a slow
+  // frame rate. And performance.now(), not the rAF timestamp: a queued
+  // frame can carry a stale timestamp from before the cell existed, which
+  // went negative. fadeStart is set on the first frame the cell renders,
+  // not at build: a 25-cell pack burst can take longer than 0.7 s to build.)
+  // Flat ground shapes are NOT in fadeMats (v1.4.3): they render at full
+  // opacity from birth, because their fade was the grass flicker.
   for(const [,cell] of cells){
     if(cell.fade<1){
       if(!cell.fadeStart) cell.fadeStart=performance.now();
@@ -2324,7 +2554,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, version:'1.4.2'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, version:'1.4.4'};
 </script>
 </body>
 </html>
