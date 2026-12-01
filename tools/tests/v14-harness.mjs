@@ -1,7 +1,8 @@
-// djoogleearth v1.4.4 harness — preset spawns, spawn guard, street labels,
+// djoogleearth v1.4.5 harness — preset spawns, spawn guard, street labels,
 // delayed-pack takeoffs (v1.4 live defect), deliberate building crash
 // (real crashes must still fire), stale autoLand takeoff, v1.4.3 ground
-// no-fade (grass flicker fix), v1.4.4 satellite ground + fallback.
+// no-fade (grass flicker fix), v1.4.4 satellite ground + fallback,
+// v1.4.5 per-shape satellite hiding (no green/tan flip on a failing net).
 // Run: node tools/tests/v14-harness.mjs
 //   (static server on 8901 must be running for the default local URL)
 // Live: DJE_URL=https://bthompson91.github.io/djoogleearth/ \
@@ -41,7 +42,7 @@ page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message.split('\n')[0]))
 page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push('CONSOLE: ' + m.text().slice(0, 200)); });
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForSelector('#startCard .card', { timeout: 30000 });
-check('version is 1.4.4', await page.evaluate(() => window.__dje.version) === '1.4.4');
+check('version is 1.4.5', await page.evaluate(() => window.__dje.version) === '1.4.5');
 await page.click('#btnStartFree');
 await page.waitForTimeout(1000);
 
@@ -444,7 +445,31 @@ if (approach) {
   await ctx3.close();
 }
 
+async function satState(pg) {
+  return pg.evaluate(() => {
+    let park = 0, parkHidden = 0, urban = 0, urbanHidden = 0, road = 0, roadHidden = 0, badHidden = 0, badVisible = 0;
+    window.__dje.scene.traverse(o => {
+      const m = o.material;
+      if (!m || !m.color) return;
+      const hex = m.color.getHex();
+      if (hex === 0x4d7a35) { park++; if (!o.visible) parkHidden++; }
+      else if (hex === 0x8a8578) { urban++; if (!o.visible) urbanHidden++; }
+      else if (hex === 0x3c3f44) { road++; if (!o.visible) roadHidden++; }
+      // v1.4.5 invariant: a park/urban shape is hidden iff imagery is
+      // actually rendered under it (satCovered). Anything else is the
+      // green/tan flip.
+      if (hex === 0x4d7a35 || hex === 0x8a8578) {
+        const covered = window.__dje.satCovered(o);
+        if (!o.visible && !covered) badHidden++;
+        if (o.visible && covered) badVisible++;
+      }
+    });
+    return { active: window.__dje.satActive, loaded: window.__dje.satLoaded, planeVisible: window.__dje.satMesh.visible, park, parkHidden, urban, urbanHidden, road, roadHidden, badHidden, badVisible };
+  });
+}
+
 // ---------- 9. v1.4.4: satellite ground loads; blocked fetch falls back ----------
+const SAT_DIR = '/tmp/dje-sat-tiles'; // shared by sections 9 and 10
 // The sandbox headless browser cannot CONNECT to Esri (the egress proxy
 // blocks its tunnel — curl/node fetch work, the browser's does not), so the
 // load check serves REAL Esri tile bytes (downloaded with node fetch, cached
@@ -452,10 +477,11 @@ if (approach) {
 // whole fetch -> Blob -> ImageBitmap -> canvas -> texture -> plane path
 // with genuine imagery; the raw TLS connection to Esri is verified by curl
 // (200, real 256x256 JPEG). On the user's phone the fetch goes direct.
-// 9a. tiles load: satellite active, plane visible, park/urban hidden, roads stay.
+// 9a. tiles load: satellite active, plane visible, park/urban hidden
+//   where imagery is (v1.4.5: per-shape, not all of them — meshes outside
+//   the loaded region stay visible), roads stay.
 // 9b. tiles blocked: satellite inactive, plane hidden, park/urban visible, no errors.
 {
-  const SAT_DIR = '/tmp/dje-sat-tiles';
   async function ensureSatTiles() {
     fs.mkdirSync(SAT_DIR, { recursive: true });
     const missing = [];
@@ -470,20 +496,6 @@ if (approach) {
       }));
     }
     return 64 - missing.length;
-  }
-  async function satState(pg) {
-    return pg.evaluate(() => {
-      let park = 0, parkHidden = 0, urban = 0, urbanHidden = 0, road = 0;
-      window.__dje.scene.traverse(o => {
-        const m = o.material;
-        if (!m || !m.color) return;
-        const hex = m.color.getHex();
-        if (hex === 0x4d7a35) { park++; if (!o.visible) parkHidden++; }
-        else if (hex === 0x8a8578) { urban++; if (!o.visible) urbanHidden++; }
-        else if (hex === 0x3c3f44) road++;
-      });
-      return { active: window.__dje.satActive, loaded: window.__dje.satLoaded, planeVisible: window.__dje.satMesh.visible, park, parkHidden, urban, urbanHidden, road };
-    });
   }
   const cached = await ensureSatTiles();
   check('v1.4.4 satellite fixtures: 64 real Esri tiles available', cached >= 0 && fs.readdirSync(SAT_DIR).filter(f => f.endsWith('.jpg')).length === 64, { cached });
@@ -510,11 +522,12 @@ if (approach) {
     let s = null;
     for (let i = 0; i < 40; i++) {
       s = await satState(pg);
-      if (s.active && s.loaded >= 10) break;
+      if (s.active && s.loaded >= 40) break;
       await pg.waitForTimeout(2000);
     }
     check('v1.4.4 satellite loads: active, plane visible, >=10 tiles', s.active && s.planeVisible && s.loaded >= 10, s);
-    check('v1.4.4 satellite on: park/urban hidden, roads still visible', s.park > 0 && s.parkHidden === s.park && s.urban > 0 && s.urbanHidden === s.urban && s.road > 0, s);
+    check('v1.4.5 satellite on: some park/urban hidden where imagery is, roads visible', s.park > 0 && s.parkHidden > 0 && s.urban > 0 && s.urbanHidden > 0 && s.road > 0 && s.roadHidden === 0, s);
+    check('v1.4.5 hidden <=> covered: no shape hidden without imagery under it', s.badHidden === 0 && s.badVisible === 0, s);
     await pg.screenshot({ path: '/tmp/dje-v14/sat-28m.png', timeout: 120000 });
     await ctx4.close();
   }
@@ -541,7 +554,81 @@ if (approach) {
   }
 }
 
+// ---------- 10. v1.4.5: no green/tan flip on an intermittent network ----------
+// v1.4.4 hid ALL park/urban shapes whenever any fetch was in flight (once
+// any tile had ever loaded), so on a network that only intermittently
+// reaches Esri the whole ground flipped green (shapes) <-> tan (hidden,
+// no imagery) every few seconds — the user's video 3 (53 s, two flips
+// while hovering). v1.4.5 hides a shape only where imagery is actually
+// rendered under it (satShapeCovered), so in-flight/failed fetches can
+// never hide anything and the state can only change when a tile arrives.
+// 10a. one tile served, the rest slow-failing: visibility must not toggle
+//   over several seconds, hidden <=> covered must hold in every sample,
+//   and one tile must not hide the whole ground.
+// 10b. zero tiles served: shapes stay visible and the state is stable.
+{
+  // 10a. intermittent: the first tile loads, every other fetch hangs ~1.2 s
+  // then fails — a slow-failing network, like the phone's VPN-blocked Esri.
+  {
+    const ctx6 = await browser.newContext({ viewport: { width: 800, height: 500 } });
+    const pg = await ctx6.newPage();
+    pg.on('pageerror', e => errors.push('SATFLAP PAGEERROR: ' + e.message.split('\n')[0]));
+    let served = 0;
+    await pg.route('**/server.arcgisonline.com/**', async route => {
+      const m = route.request().url().match(/\/tile\/(\d+)\/(\d+)\/(\d+)/);
+      if (served === 0 && m) {
+        const [, z, y, x] = m;
+        const p = `${SAT_DIR}/${y}_${x}.jpg`;
+        if (fs.existsSync(p)) { served++; return route.fulfill({ path: p, contentType: 'image/jpeg' }); }
+      }
+      await new Promise(r => setTimeout(r, 1200));
+      return route.abort();
+    });
+    await pg.goto(URL, { waitUntil: 'load', timeout: 60000 });
+    await pg.waitForSelector('#startCard .card', { timeout: 30000 });
+    await pg.click('#btnStartFree');
+    await pg.waitForTimeout(500);
+    await pg.evaluate(() => {
+      const d = window.__dje.drone;
+      d.state = 'landed'; d.y = 28; d.heading = 0; d.gimbal = 0;
+    });
+    let first = null;
+    for (let i = 0; i < 10; i++) {
+      first = await satState(pg);
+      if (first.loaded >= 1) break;
+      await pg.waitForTimeout(2000);
+    }
+    const samples = [first];
+    for (let i = 0; i < 3; i++) { await pg.waitForTimeout(2000); samples.push(await satState(pg)); }
+    const stable = samples.every(s => s.parkHidden === samples[0].parkHidden && s.urbanHidden === samples[0].urbanHidden && s.active === samples[0].active && s.loaded === samples[0].loaded);
+    check('v1.4.5 intermittent fetch: park/urban visibility does not toggle', samples[0].loaded >= 1 && stable, samples.map(s => [s.loaded, s.parkHidden, s.urbanHidden, s.active]));
+    check('v1.4.5 intermittent fetch: hidden <=> covered in every sample', samples.every(s => s.badHidden === 0 && s.badVisible === 0), samples.map(s => [s.badHidden, s.badVisible]));
+    check('v1.4.5 intermittent fetch: one tile does not hide the whole ground', samples[0].parkHidden < samples[0].park && samples[0].urbanHidden < samples[0].urban, { parkHidden: samples[0].parkHidden, park: samples[0].park, urbanHidden: samples[0].urbanHidden, urban: samples[0].urban });
+    await ctx6.close();
+  }
+  // 10b. zero tiles: shapes stay visible, state stable over 6 s.
+  {
+    const ctx7 = await browser.newContext({ viewport: { width: 800, height: 500 } });
+    const pg = await ctx7.newPage();
+    pg.on('pageerror', e => errors.push('SATFLAP0 PAGEERROR: ' + e.message.split('\n')[0]));
+    await pg.route('**/server.arcgisonline.com/**', route => route.abort());
+    await pg.goto(URL, { waitUntil: 'load', timeout: 60000 });
+    await pg.waitForSelector('#startCard .card', { timeout: 30000 });
+    await pg.click('#btnStartFree');
+    await pg.waitForTimeout(500);
+    await pg.evaluate(() => {
+      const d = window.__dje.drone;
+      d.state = 'landed'; d.y = 28; d.heading = 0; d.gimbal = 0;
+    });
+    const s0 = await satState(pg);
+    await pg.waitForTimeout(6000);
+    const s1 = await satState(pg);
+    check('v1.4.5 zero tiles: shapes stay visible, state stable', !s0.active && !s0.planeVisible && s0.parkHidden === 0 && s0.urbanHidden === 0 && s0.park > 0 && s0.urban > 0 && s1.parkHidden === s0.parkHidden && s1.urbanHidden === s0.urbanHidden && s1.active === s0.active, { s0, s1 });
+    await ctx7.close();
+  }
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 await browser.close();
-console.log(`\nv1.4.4 harness: ${pass} pass, ${fail} fail`);
+console.log(`\nv1.4.5 harness: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -282,22 +282,22 @@ is untouched), so a flown area loads instantly on the next visit and works
 offline once cached. Fetches run at most 6 in flight, centre-first, with
 an 8 s timeout; a failed tile is not retried for 60 s.
 
-While any tile in the region is loaded, the flat park/urban vector shapes
-are hidden — the imagery already shows the real land cover, and leaving
-the tan/green polygons on would paint over the houses and grass. Roads,
-centre/edge lines, buildings, water and street labels stay on top (the
-dark road ribbons line up with the roads in the imagery — checked
-visually at Braybrook, ALT 28 m and 110 m). The canvas edges fade to
-transparent over an 8% band so the imagery blends into the procedural
-ground instead of ending in a hard rectangle.
+While a tile in the region is loaded, the satellite plane shows it (the
+canvas is transparent where tiles are missing). A flat park/urban vector
+shape hides only where imagery is actually rendered under it: every z17
+tile overlapped by that shape's bounding box (within the current region)
+must be loaded (`satShapeCovered`). Roads, centre/edge lines, buildings,
+water and street labels stay on top (the dark road ribbons line up with
+the roads in the imagery — checked visually at Braybrook, ALT 28 m and
+110 m). The canvas edges fade to transparent over an 8% band so the
+imagery blends into the procedural ground instead of ending in a hard
+rectangle.
 
 **Fallback (the critical requirement):** if no tile loads — offline,
 blocked, timeout — the satellite plane stays hidden and the park/urban
 shapes stay visible, so the sim looks exactly like v1.4.3. A failed tile
 never blocks the game, and a partially-loaded region shows imagery where
-tiles arrived and procedural ground where they didn't. The satellite
-stays active while a new region's tiles are still streaming in, so the
-shapes don't pop back during the load.
+tiles arrived and procedural ground where they didn't.
 
 **Bug found during verification:** the first edge-fade implementation
 applied four separate `destination-in` gradient fills, one per edge —
@@ -318,6 +318,42 @@ loads there. **Limits:** the imagery covers ~1.9 km around the drone and
 blends to procedural ground beyond it (visible as a soft edge at high
 altitude); z17 only — z18 for low altitude is a possible follow-up if
 phone memory stays sane.
+
+### Green/tan flip — fixed in v1.4.5 (2 Dec 2026)
+
+The user's phone test of v1.4.4 (video 3, 53 s) showed a new defect:
+while hovering, the whole ground flipped bright GREEN (procedural
+park/urban shapes) ↔ TAN (shapes hidden, no imagery) twice — green to
+~36.5 s, tan 37–41.5 s, green again by 49.5 s — and no satellite imagery
+ever appeared. The original grass flicker was confirmed fixed in the
+same video (hovering ground frozen, 0.0–0.9% changed in all four hover
+windows).
+
+**Root cause:** `satRefreshActive` set the satellite active whenever any
+tile was loaded **or** any fetch was in flight after any tile had ever
+loaded (`loaded > 0 || (satEverLoaded && inflight > 0)`), and active hid
+*all* park/urban shapes across the whole map. On a network that only
+intermittently reaches Esri, every 700 ms tick started fetches (in
+flight → active → tan) which then failed (in flight drops → inactive →
+green), and the cycle repeated through the region's 64 tiles.
+
+**Fix (v1.4.5):** the active state is now purely "a tile is loaded in
+the region" (the plane shows, transparent where tiles are missing), and
+hiding is a separate per-shape decision — a park/urban shape hides only
+when every z17 tile overlapped by its bounding box (within the current
+region) is actually loaded (`satShapeCovered`). In-flight or failed
+fetches can never hide anything, and loaded tiles stay loaded (in-region
+tiles are never evicted), so the visibility state can only change when a
+tile arrives — it cannot flap on a failing network. Failed tiles keep
+their 60 s cooldown and the 6-in-flight cap, so there is no retry storm.
+The v14 harness now reproduces the defect (section 10): one tile served
+and the rest slow-failing — visibility must not toggle over several
+seconds, hidden must equal covered in every sample, and one tile must
+not hide the whole ground — plus a zero-tile stability check. Still
+needs the user's real iPhone: whether Esri tiles load on his network at
+all (his phone shows an Optus VPN active, which may be the blocker —
+cheap test is VPN off); if they never load, the sim stays on the
+v1.4.3 procedural ground, which is the designed fallback.
 
 ## Texturing — the shaders from the FPS chat
 

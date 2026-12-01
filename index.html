@@ -511,17 +511,19 @@ groundMesh.geometry.rotateX(-Math.PI/2);
 groundMesh.position.set(0, 0, 0);
 scene.add(groundMesh);
 
-/* ---- satellite ground (v1.4.4): Esri World Imagery draped on the floor.
-   z17 tiles (256 px, ~241 m at Melbourne latitude) drawn into a 2048x2048
-   canvas covering an 8x8-tile region centred on the drone's tile. The plane
-   is tile-aligned — it snaps by one tile when the drone crosses a boundary —
-   so the imagery never slides against the world. Tiles are cached in memory
-   + IndexedDB ('dje-sat', same pattern as the building cells), so a flown
-   area loads instantly next visit and works offline once cached.
-   When any tile in the region is loaded, the flat park/urban vector shapes
-   are hidden (the imagery already shows the real land cover — leaving the
-   tan/green polygons on would paint over the houses and grass); roads,
-   lines, buildings, water and labels stay on top. When no tile loads
+/* ---- satellite ground (v1.4.4, per-shape hiding since v1.4.5): Esri
+   World Imagery draped on the floor. z17 tiles (256 px, ~241 m at
+   Melbourne latitude) drawn into a 2048x2048 canvas covering an 8x8-tile
+   region centred on the drone's tile. The plane is tile-aligned — it snaps
+   by one tile when the drone crosses a boundary — so the imagery never
+   slides against the world. Tiles are cached in memory + IndexedDB
+   ('dje-sat', same pattern as the building cells), so a flown area loads
+   instantly next visit and works offline once cached. The plane shows as
+   soon as any tile in the region is loaded (transparent where tiles are
+   missing); a flat park/urban vector shape hides only where imagery is
+   actually rendered under it — every tile its bounding box overlaps
+   (within the region) must be loaded (satShapeCovered). Roads, lines,
+   buildings, water and labels always stay on top. When no tile loads
    (offline / blocked / timeout), the satellite plane stays hidden and the
    vector shapes stay visible — the sim looks exactly like v1.4.3. ---- */
 const SAT_Z = 17, SAT_N = 8, SAT_PX = 256;
@@ -570,7 +572,7 @@ scene.add(satMesh);
 const satMem = new Map();    // "z/x/y" -> ImageBitmap (loaded tile)
 const satFailed = new Map(); // "z/x/y" -> performance.now() of last failure
 const satInflight = new Set();
-let satActive = false, satEverLoaded = false, satLoadedInRegion = 0, satRegion = null;
+let satActive = false, satLoadedInRegion = 0, satRegion = null, satVisDirty = true;
 /* satellite tile cache: its own IndexedDB database, so the building-cell
    cache ('dje-cells') is never touched or version-bumped. */
 const SAT_IDB_NAME = 'dje-sat', SAT_IDB_STORE = 'tiles';
@@ -625,39 +627,82 @@ function satRedraw(){
   }
   satEdgeFade();
   satTex.needsUpdate = true;
+  satVisDirty = true; // a newly drawn tile may now cover a shape
   satRefreshActive();
+}
+function satTileRangeForMesh(o){
+  // world bounding box of a merged ground-shape mesh -> the z17 tiles it
+  // overlaps, cached (a built cell's world coords never change). Geometry
+  // positions are already world coords (cell groups sit at the origin).
+  let r = o.userData.satTiles;
+  if (r) return r;
+  const g = o.geometry;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const bb = g.boundingBox;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const [wx, wz] of [[bb.min.x, bb.min.z], [bb.min.x, bb.max.z], [bb.max.x, bb.min.z], [bb.max.x, bb.max.z]]) {
+    const ll = localToLL(wx, wz);
+    const t = satTileFromLL(ll.lat, ll.lon);
+    x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x);
+    y0 = Math.min(y0, t.y); y1 = Math.max(y1, t.y);
+  }
+  r = { x0, x1, y0, y1 };
+  o.userData.satTiles = r;
+  return r;
+}
+function satShapeCovered(o){
+  // a park/urban shape hides only when satellite imagery is actually
+  // rendered under it: every tile overlapped by the shape's bounding box
+  // (within the current region) must be loaded. Tiles outside the region
+  // are never fetched, so they don't count against coverage; a shape whose
+  // box doesn't touch the region at all is never covered. Loaded tiles
+  // stay loaded (in-region tiles are never evicted), so this can only
+  // change when a tile arrives — never while fetches are merely in flight
+  // or failing, which is what flipped the ground green/tan in v1.4.4.
+  if (!satRegion) return false;
+  const r = satTileRangeForMesh(o);
+  const ix0 = Math.max(r.x0, satRegion.x0), ix1 = Math.min(r.x1, satRegion.x0 + SAT_N - 1);
+  const iy0 = Math.max(r.y0, satRegion.y0), iy1 = Math.min(r.y1, satRegion.y0 + SAT_N - 1);
+  if (ix0 > ix1 || iy0 > iy1) return false;
+  for (let y = iy0; y <= iy1; y++) for (let x = ix0; x <= ix1; x++) {
+    if (!satMem.has(SAT_Z + '/' + x + '/' + y)) return false;
+  }
+  return true;
 }
 function satApplyCellVisibility(cell){
   // park + urban are the flat land-cover shapes the imagery replaces;
   // roads, lines, buildings and water stay visible on top of it.
+  // (v1.4.5) a shape hides ONLY where imagery is rendered under it —
+  // see satShapeCovered. In-flight or failed fetches never hide anything.
   cell.group.traverse(o => {
     const m = o.material;
     if (!m || !m.color) return;
     const hex = m.color.getHex();
-    if (hex === 0x4d7a35 || hex === 0x8a8578) o.visible = !satActive;
+    if (hex === 0x4d7a35 || hex === 0x8a8578) o.visible = !satShapeCovered(o);
   });
 }
 function satSetActive(on){
   if (on === satActive) return;
   satActive = on;
   satMesh.visible = on;
-  for (const [, cell] of cells) satApplyCellVisibility(cell);
 }
 function satRefreshActive(){
   if (!satRegion) { satSetActive(false); return; }
   const { x0, y0 } = satRegion;
-  let loaded = 0, inflight = 0;
+  let loaded = 0;
   for (let dy = 0; dy < SAT_N; dy++) for (let dx = 0; dx < SAT_N; dx++) {
-    const k = SAT_Z + '/' + (x0 + dx) + '/' + (y0 + dy);
-    if (satMem.has(k)) loaded++;
-    else if (satInflight.has(k)) inflight++;
+    if (satMem.has(SAT_Z + '/' + (x0 + dx) + '/' + (y0 + dy))) loaded++;
   }
   satLoadedInRegion = loaded;
-  // stay active while the new region's tiles are still streaming in (so the
-  // park/urban shapes don't pop back while the imagery loads); go inactive
-  // only once the region has settled with nothing loaded — that is the
-  // offline/blocked fallback, and the shapes come back with it.
-  satSetActive(loaded > 0 || (satEverLoaded && inflight > 0));
+  // the plane shows as soon as ANY tile in the region is loaded (the
+  // canvas is transparent where tiles are missing); the park/urban shapes
+  // are a separate, per-shape decision in satShapeCovered, so the active
+  // state can no longer flap on a failing network.
+  satSetActive(loaded > 0);
+  if (satVisDirty) {
+    satVisDirty = false;
+    for (const [, cell] of cells) satApplyCellVisibility(cell);
+  }
 }
 async function satLoadTile(key, x, y){
   if (satMem.has(key) || satInflight.has(key)) return;
@@ -678,7 +723,6 @@ async function satLoadTile(key, x, y){
     }
     const bmp = await createImageBitmap(blob);
     satMem.set(key, bmp);
-    satEverLoaded = true;
     satFailed.delete(key);
     // bound the in-memory tile cache (64 tiles per region); evict the
     // oldest tiles that aren't in the current region first.
@@ -1350,9 +1394,10 @@ function buildCellGroup(cx, cy, canon){
   addMesh(urbanGeos, cellCloneMat(urbanMat, 4, false), false);
   ribbonMesh(roadPos, cellCloneMat(roadMat, 2, false), false);
   ribbonMesh(linePos, cellCloneMat(lineMat, undefined, false), false);
-  // satellite ground (v1.4.4): a new cell's park/urban shapes hide while
-  // satellite imagery is active — the imagery already shows the land cover.
-  if (satActive) satApplyCellVisibility({ group });
+  // satellite ground (v1.4.5): a new cell's park/urban shapes hide only
+  // where imagery is already rendered under them (satShapeCovered); with
+  // nothing loaded they stay visible, which is the default anyway.
+  satApplyCellVisibility({ group });
   return {group, boxes, feats, fade:0, fadeStart:0, fadeMats}; // fadeStart set on first render (below) — a 25-cell pack burst can take longer than the 0.7 s fade to build, so a build-time start would let early cells expire to full opacity before ever rendering (a pop, not a fade).
 }
 /* flat ribbon strip along a polyline, at height y */
@@ -2554,7 +2599,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, version:'1.4.4'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, satCovered: satShapeCovered, version:'1.4.5'};
 </script>
 </body>
 </html>
