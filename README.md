@@ -83,7 +83,7 @@ it does not fall. Sticks command *speed*, not tilt (this is not acro FPV).
   you're flying. Everything else — fly-to, map, calibration, credits — lives
   behind the **⋯ Menu** button.
 
-## The world — OpenStreetMap first, baked in (v1.3)
+## The world — OpenStreetMap first, baked in (v1.3, labels + safe spawns in v1.4)
 
 - **No raster map on the floor any more.** The ground is a procedural
   textured base (grass / worn concrete noise, no image) with the map's own
@@ -92,8 +92,29 @@ it does not fall. Sticks command *speed*, not tilt (this is not acro FPV).
   parks and grass as grass texture, water (e.g. the Maribyrnong) with the
   swell / rain-ring shader, building footprints as textured boxes. It
   reads as a place from the air — roads you can follow, grass where grass
-  is, water where water is — with no blurry map photo and no baked-in
-  labels. The OSM raster is kept only for the minimap UI.
+  is, water where water is — with no blurry map photo. Street names are
+  drawn as flat text lying on the road surface near the drone (nearest 12
+  within 400 m, fading with distance), baked from OSM road names — see
+  below. The OSM raster is kept only for the minimap UI.
+- **Preset spawns sit on open ground, never inside a building.** The
+  original Crown / MCG / CBD presets were inside 25–40 m footprints, so
+  the drone crashed the moment it took off. They now sit on the nearest
+  open road point (Crown 45 m, MCG 158 m, CBD 20 m from the old points;
+  the corrected values were picked by an offline check against the baked
+  packs, and `tools/tests/v14-harness.mjs` re-checks every preset spawn
+  live). A runtime **spawn guard** backs this up: on any
+  fly-to (preset or typed `lat, lng`), if the spawn point is inside a
+  building footprint in the loaded cell data, the drone is nudged to the
+  nearest open point before it can take off (`guardSpawn` in
+  `index.html`, also re-checked in `takeoff()` for the case where the
+  centre cell loads late).
+- **Street labels are baked into the repo** as a separate dataset
+  (`data/labels/<px>_<py>.b64`, format "DJEL": name + cell + integer
+  metres + road bearing — see `tools/labels.py` and `decodeLabels()` in
+  `index.html`). 95,590 labels from named OSM roads in the same metro
+  bbox, shipped as base64 text for the same push-connector reason as the
+  building packs. Labels are drawn on the road surface near the drone
+  only — no label clutter at altitude.
 - **Buildings are baked into the repo** as compressed binary packs
   (`data/packs/<px>_<py>.bin`, format "DJEP": 10x10 cells per pack, each
   cell format "DJE1": delta-encoded integer metres, 1 m resolution,
@@ -148,6 +169,38 @@ tolerance, and buildings under 25 m² dropped (77,587 of them). Without
 either filter the same bake was 33.45 MiB / 1,786,632 buildings; the
 drop alone saved 0.51 MiB, simplification saved 8.20 MiB. Largest cell
 is a CBD cell at 48,677 B (2,431 buildings).
+
+### Rebuilding the street labels
+
+```bash
+python3 tools/labels.py  # one streaming pass over tools/data/victoria.geojsonseq
+```
+Named roads only (`motorway`/`trunk`/`primary`/`secondary`/`tertiary`/
+`unclassified`/`residential` with a `name` tag), ways under 25 m dropped,
+one label per ~500 m of road, same name deduped within 500 m. Baked
+1 Dec 2026: **95,590 labels, 159 region files, 2.23 MiB binary /
+2.98 MiB base64** (`data/labels/*.b64`, same 10x10 pack grid as the
+building packs; `.bin` files are local build output, gitignored). The
+250 m / 200 m spacing was measured first and cannot meet the size budget
+(153,102 labels / 4.83 MiB) — see the table in `tools/labels.py`.
+
+### Ground flicker — investigated, not reproduced (1 Dec 2026)
+
+A report of ground textures flickering in and out on a real iPhone was
+investigated headless (`tools/tests/flicker-probe*.mjs`, back-buffer reads
+in the page). Four mechanisms were measured and ruled out: z-fighting
+between the ground plane and the flat vector shapes (0 speckle pixels in
+the distant-ground band, unchanged by `camera.near` 0.1 → 1.0),
+transparent-pass sorting (flipping cell materials opaque after their fade
+changed nothing), noise aliasing (a sub-pixel camera move changed 1.39%
+of far-band pixels with the procedural noise on vs 1.61% with flat
+replacement materials — the noise makes no difference), and the cell fade
+itself (static control frames are pixel-identical). No rendering change
+was made on an unverified theory. If it still flickers on the phone, the
+useful next evidence is a short screen recording: whether it flickers
+while hovering still or only while moving, and over roads, grass, or
+water — that distinguishes streaming/fade from a phone-GPU effect,
+which headless Chromium cannot reproduce.
 
 ## Texturing — the shaders from the FPS chat
 

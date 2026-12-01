@@ -3,3 +3,4 @@
 # from a Geofabrik Victoria extract; see README.md).
 tools/data/
 data/packs/*.bin
+data/labels/*.bin

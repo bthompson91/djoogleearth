@@ -198,9 +198,9 @@
       <button id="btnFly">Fly to</button>
       <button data-fly="-37.784,144.857">Braybrook</button>
       <button data-fly="-37.7831,144.8696">Maidstone</button>
-      <button data-fly="-37.8246,144.9577">Crown</button>
-      <button data-fly="-37.8199,144.9834">MCG</button>
-      <button data-fly="-37.8136,144.9631">CBD</button>
+      <button data-fly="-37.825002,144.95777">Crown</button>
+      <button data-fly="-37.818499,144.983043">MCG</button>
+      <button data-fly="-37.813511,144.96291">CBD</button>
       <button data-fly="-37.755,145.116">Box Hill Nth</button>
     </div>
   </div>
@@ -349,10 +349,17 @@ const MINI_SE = {
 };
 const PRESETS = {
   'Braybrook':[-37.784,144.857], 'Maidstone':[-37.7831,144.8696],
-  'Crown Melbourne':[-37.8246,144.9577],
-  'MCG':[-37.8199,144.9834], 'Melbourne CBD':[-37.8136,144.9631],
+  'Crown Melbourne':[-37.825002,144.95777],
+  'MCG':[-37.818499,144.983043], 'Melbourne CBD':[-37.813511,144.96291],
   'Box Hill North':[-37.755,145.116],
 };
+// Preset spawns sit on open road points, never inside a building: the
+// original Crown/MCG/CBD points were inside 25–40 m footprints, so the
+// drone crashed the moment it took off. Corrected values were picked by
+// tools/tests/preset-check — nearest road point clear of every building
+// box in the baked cell (Crown 45 m, MCG 158 m, CBD 20 m from the old
+// points). recenter() also nudges any spawn out of a building at runtime
+// (see guardSpawn), so a bad custom lat/lng can't do this either.
 const HOME0 = PRESETS['Braybrook'];
 const $ = id => document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -734,6 +741,130 @@ function sliceFromPack(buf, cx, cy){
   }
   return null;
 }
+/* ---- street labels: baked DJEL packs (tools/labels.py) ----
+   Same 10x10 pack grid as the building packs, one file per region
+   (data/labels/<px>_<py>.b64, base64 for the same push-connector reason).
+   DJEL: 'DJEL', uvarint N, then per label: uvarint nameLen + UTF-8 name,
+   zigzag cx, zigzag cy, uvarint u, uvarint v (integer metres east/north of
+   the cell SW corner, same convention as DJE1), uvarint bearing 0-179
+   (compass bearing of the road, 0=north, 90=east — undirected).
+   Rendered as flat canvas-text planes lying on the road surface near the
+   drone (nearest 12 within 400 m, fading out past 100 m). Labels are
+   positioned with the same cell-corner math as the road ribbons, so a
+   label sits exactly on its road. */
+const labelPacks = new Map(); // "px,py" -> [{name, cx, cy, u, v, angle}]
+const labelPackLoading = new Map();
+const labelGroup = new THREE.Group(); scene.add(labelGroup);
+let labelMeshes = []; // {mesh, key} — rebuilt when the nearest set changes
+function decodeLabels(buf){
+  const b=new Uint8Array(buf);
+  if(b.length<5 || b[0]!==68||b[1]!==74||b[2]!==69||b[3]!==76) return null;
+  let o=4;
+  const uvar=()=>{ let v=0,m=1; for(;;){ if(o>=b.length) return 0; const c=b[o++]; v+=(c&0x7F)*m; if(!(c&0x80)) return v; m*=128; } };
+  const zig=()=>{ const v=uvar(); return (v&1) ? -((v+1)>>1) : (v>>1); };
+  const n=uvar(), out=[];
+  const dec=new TextDecoder();
+  for(let i=0;i<n;i++){
+    const nl=uvar();
+    const name=dec.decode(b.subarray(o, o+nl)); o+=nl;
+    out.push({name, cx:zig(), cy:zig(), u:uvar(), v:uvar(), angle:uvar()});
+  }
+  return out;
+}
+async function fetchLabels(px, py){
+  const pk=px+','+py;
+  if(labelPacks.has(pk)) return labelPacks.get(pk);
+  if(labelPackLoading.has(pk)) return labelPackLoading.get(pk);
+  const p=(async()=>{
+    const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(), 15000);
+    try{
+      const r=await fetch(`data/labels/${px}_${py}.b64`, {signal:ctl.signal});
+      if(!r.ok) return null;
+      const labels=decodeLabels(b64ToBuf(await r.text()));
+      if(!labels) return null;
+      if(labelPacks.size>12){ const first=labelPacks.keys().next().value; labelPacks.delete(first); }
+      labelPacks.set(pk, labels);
+      return labels;
+    }catch(e){ return null; }
+    finally{ clearTimeout(to); }
+  })();
+  labelPackLoading.set(pk, p);
+  try{ return await p; } finally{ labelPackLoading.delete(pk); }
+}
+function labelSimPos(l){
+  // same cell-corner math as buildCellGroup's toSim: (u,v) metres added
+  // to the cell SW corner's sim-local position, so labels sit on roads
+  const p0=llToLocal(l.cy*CELL_DEG, l.cx*CELL_DEG);
+  return {x:p0.x+l.u, z:p0.z-l.v};
+}
+function makeLabelMesh(l){
+  const H=64, pad=18;
+  const cv=document.createElement('canvas');
+  const c2=cv.getContext('2d');
+  c2.font='700 44px -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  const tw=Math.ceil(c2.measureText(l.name).width);
+  cv.width=Math.min(1024, tw+pad*2); cv.height=H;
+  const c=cv.getContext('2d');
+  c.font='700 44px -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  c.textBaseline='middle';
+  c.lineWidth=8; c.strokeStyle='rgba(0,0,0,0.85)';
+  c.strokeText(l.name, pad, H/2+2);
+  c.fillStyle='#ffffff'; c.fillText(l.name, pad, H/2+2);
+  const tex=new THREE.CanvasTexture(cv);
+  tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=4;
+  const h=3.5, w=h*cv.width/cv.height;
+  const geo=new THREE.PlaneGeometry(w, h); geo.rotateX(-Math.PI/2);
+  const mat=new THREE.MeshBasicMaterial({map:tex, transparent:true, depthWrite:false});
+  const mesh=new THREE.Mesh(geo, mat);
+  const p=labelSimPos(l);
+  mesh.position.set(p.x, 0.45, p.z); // just above the road ribbons
+  mesh.rotation.y=(90-l.angle)*Math.PI/180; // bearing 0=north -> text along -Z
+  mesh.userData.label=l;
+  return mesh;
+}
+function updateLabels(){
+  // make sure the label packs covering the 5x5 cell ring are loading
+  const {cx, cy}=cellOf(drone.x, drone.z);
+  const px0=Math.floor((cx-CELL_R)/PACK_SIZE), px1=Math.floor((cx+CELL_R)/PACK_SIZE);
+  const py0=Math.floor((cy-CELL_R)/PACK_SIZE), py1=Math.floor((cy+CELL_R)/PACK_SIZE);
+  for(let px=px0;px<=px1;px++) for(let py=py0;py<=py1;py++){
+    const pk=px+','+py;
+    // start a fetch only once per region: a resolved promise's .then would
+    // re-fire on every call and cascade, so skip packs already loaded or
+    // already in flight (their .then below re-runs updateLabels on arrival)
+    if(!labelPacks.has(pk) && !labelPackLoading.has(pk)){
+      fetchLabels(px, py).then(()=>{ if(started) updateLabels(); });
+    }
+  }
+  // nearest 12 labels within 400 m of the drone
+  const near=[];
+  for(const labels of labelPacks.values()){
+    for(const l of labels){
+      const p=labelSimPos(l);
+      const d=Math.hypot(p.x-drone.x, p.z-drone.z);
+      if(d<400) near.push({l, d});
+    }
+  }
+  near.sort((a,b)=>a.d-b.d);
+  const want=near.slice(0,12);
+  const wantKeys=want.map(w=>w.l.name+'|'+w.l.cx+','+w.l.cy+','+w.l.u+','+w.l.v).join(';');
+  if(wantKeys===(updateLabels._keys||'')){
+    // same set — just refresh the distance fade
+    for(const m of labelMeshes){
+      const d=Math.hypot(m.mesh.position.x-drone.x, m.mesh.position.z-drone.z);
+      m.mesh.material.opacity=d<100?1:Math.max(0, 1-(d-100)/250);
+    }
+    return;
+  }
+  updateLabels._keys=wantKeys;
+  for(const m of labelMeshes){ labelGroup.remove(m.mesh); m.mesh.geometry.dispose(); m.mesh.material.map.dispose(); m.mesh.material.dispose(); }
+  labelMeshes=want.map(w=>{
+    const mesh=makeLabelMesh(w.l);
+    mesh.material.opacity=w.d<100?1:Math.max(0, 1-(w.d-100)/250);
+    labelGroup.add(mesh);
+    return {mesh, key:w.l.name};
+  });
+}
 function overpassQuery(b){
   return `[out:json][timeout:25];(way["building"](${b.s},${b.w},${b.n},${b.e});relation["building"](${b.s},${b.w},${b.n},${b.e});way["leisure"~"^(stadium|sports_centre)$"](${b.s},${b.w},${b.n},${b.e});relation["leisure"~"^(stadium|sports_centre)$"](${b.s},${b.w},${b.n},${b.e});way["natural"="water"](${b.s},${b.w},${b.n},${b.e});way["waterway"="riverbank"](${b.s},${b.w},${b.n},${b.e});way["waterway"="river"](${b.s},${b.w},${b.n},${b.e});way["highway"](${b.s},${b.w},${b.n},${b.e});way["leisure"="park"](${b.s},${b.w},${b.n},${b.e});way["landuse"~"^(grass|meadow|forest|recreation_ground|residential|commercial|industrial|retail)$"](${b.s},${b.w},${b.n},${b.e}););out body;>;out skel qt;`;
 }
@@ -1046,6 +1177,8 @@ function buildAndAddCell(cx, cy, canon, source){
   cells.set(cellKey(cx, cy), cell);
   worldStats[source]=(worldStats[source]||0)+1;
   updateStatusLine();
+  // the blocking building may only become known now that this cell exists
+  guardSpawn();
 }
 function disposeCell(key, cell){
   scene.remove(cell.group);
@@ -1124,6 +1257,8 @@ function clearWorld(){
   for(const [key, cell] of cells) disposeCell(key, cell);
   cells.clear(); loadingCells.clear(); refreshedCells.clear();
   worldStats.baked=worldStats.idb=worldStats.live=worldStats.procedural=0;
+  for(const m of labelMeshes){ labelGroup.remove(m.mesh); m.mesh.geometry.dispose(); m.mesh.material.map.dispose(); m.mesh.material.dispose(); }
+  labelMeshes=[]; labelPacks.clear(); updateLabels._keys='';
 }
 function allBoxes(){
   const out = [];
@@ -1143,6 +1278,51 @@ function pointInPoly(x, z, poly){
     if(((zi>z)!==(zj>z)) && (x < (xj-xi)*(z-zi)/(zj-zi)+xi)) inside = !inside;
   }
   return inside;
+}
+/* ---- spawn guard: never start inside a building ----
+   A fly-to (preset or typed lat/lng) can put the drone inside a building
+   footprint, which used to mean an instant crash the moment it took off
+   (climb speed passes 0.5 m/s while still inside the box). Instead, nudge
+   the drone to the nearest open point. Runs when a cell finishes loading
+   (the blocking building may not be known until then) and as a last check
+   in takeoff(). */
+function pointBlockedByBuilding(x, z, y){
+  if(y===undefined) y = drone.y;
+  for(const b of allBoxes()){
+    if(x>b.minX-0.5 && x<b.maxX+0.5 && z>b.minZ-0.5 && z<b.maxZ+0.5 && y < b.h+0.3) return true;
+  }
+  return false;
+}
+/* Nearest point to (x,z) clear of buildings (and water if asked): rings
+   every 4 m out to 200 m, 16 spokes per ring. Returns null when the point
+   is already clear, or when nothing open is found. */
+function findOpenPoint(x, z, avoidWater){
+  const blocked = (px, pz)=>{
+    if(pointBlockedByBuilding(px, pz)) return true;
+    return avoidWater && isOverWater(px, pz);
+  };
+  if(!blocked(x, z)) return null;
+  for(let r=4; r<=200; r+=4){
+    for(let i=0;i<16;i++){
+      const a=i/16*TAU, px=x+Math.cos(a)*r, pz=z+Math.sin(a)*r;
+      if(!blocked(px, pz)) return {x:px, z:pz, dist:r};
+    }
+  }
+  return null;
+}
+function guardSpawn(){
+  if(drone.state==='crashed') return false;
+  // Parked at home (just after a fly-to, lesson start or crash reset):
+  // the spawn itself must be open ground, not water either.
+  const atHome = drone.state==='landed' && Math.hypot(drone.x-drone.home.x, drone.z-drone.home.z)<=2;
+  const open = findOpenPoint(drone.x, drone.z, atHome);
+  if(!open) return false;
+  drone.x=open.x; drone.z=open.z;
+  if(atHome || pointBlockedByBuilding(drone.home.x, drone.home.z, MINI_SE.minAltAGL)) drone.home={x:open.x, z:open.z};
+  setWarn('Spawn was inside a building — moved to the nearest open ground ('+Math.round(open.dist)+' m)', 4000);
+  // a spawn nudge moves home under the lesson markers — re-place them
+  if(atHome && training.active) training.startLesson(training.lesson);
+  return true;
 }
 
 /* ================= drone state + flight model =================
@@ -1176,6 +1356,7 @@ function cycleMode(dir){
 }
 function takeoff(){
   if(drone.state!=='landed') return;
+  guardSpawn(); // last check: don't take off from inside a building
   drone.state='flying'; drone.airborne=true;
   drone.y = MINI_SE.minAltAGL + 0.5;
   setWarn('Taking off — hold hover, check your surroundings', 2000);
@@ -2032,7 +2213,7 @@ function frame(now){
     stepFlight(dt);
     training.tick(dt);
     calibTick();
-    if(now-tileT>700){ tileT=now; updateCells(); }
+    if(now-tileT>700){ tileT=now; updateCells(); updateLabels(); }
     updateHUD(now);
   }
   // cell fade-in: new geometry ramps from invisible over ~0.7 s of WALL time,
@@ -2058,7 +2239,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, get stick(){ return stick; }, version:'1.3.0'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, version:'1.4.0'};
 </script>
 </body>
 </html>
