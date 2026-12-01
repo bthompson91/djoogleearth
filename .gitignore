@@ -1,0 +1,5 @@
+# Build inputs — the 1.7 GB Geofabrik-derived GeoJSONSeq lives here while
+# tiling, but it is NOT part of the repo (regenerate with tools/tile.py
+# from a Geofabrik Victoria extract; see README.md).
+tools/data/
+data/packs/*.bin

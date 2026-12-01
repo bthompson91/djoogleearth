@@ -31,7 +31,7 @@
   /* ---------- HUD (DJI Fly style, Mini SE: no obstacle-avoidance icons) ---------- */
   #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
   #topbar{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:8px 12px;
-    background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,0));font-size:13px;text-shadow:0 1px 2px #000}
+    background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,0));font-size:13px;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.8)}
   #topbar .grp{display:flex;gap:14px;align-items:center}
   .pill{background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:3px 10px;white-space:nowrap}
   #modePill{font-weight:700;color:#8ef0a0}
@@ -41,10 +41,10 @@
   @keyframes blink{50%{opacity:.45}}
   #compass{position:absolute;top:40px;left:50%;transform:translateX(-50%);width:230px;text-align:center}
   #compass canvas{width:230px;height:26px}
-  #compass .hdg{font-size:13px;font-weight:700}
-  #leftStats{position:absolute;left:12px;top:76px;font-size:13px;line-height:1.7;text-shadow:0 1px 2px #000}
+  #compass .hdg{font-size:13px;font-weight:700;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.8)}
+  #leftStats{position:absolute;left:12px;top:76px;font-size:13px;line-height:1.7;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.8)}
   #leftStats b{font-size:17px}
-  #rightStats{position:absolute;right:12px;top:76px;text-align:right;font-size:13px;line-height:1.7;text-shadow:0 1px 2px #000}
+  #rightStats{position:absolute;right:12px;top:76px;text-align:right;font-size:13px;line-height:1.7;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.8)}
   #rightStats b{font-size:17px}
   #gimbalTag{font-size:12px;opacity:.85}
   #crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.85}
@@ -71,7 +71,7 @@
   .stick{width:92px;height:92px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);position:relative}
   .stick .dot{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;
     background:rgba(255,255,255,.85)}
-  .stick .lbl{position:absolute;left:0;right:0;top:-18px;text-align:center;font-size:10px;opacity:.75;white-space:nowrap}
+  .stick .lbl{position:absolute;left:0;right:0;top:-18px;text-align:center;font-size:10px;opacity:1;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 4px #000}
   /* big take-off / land button + hint, bottom-centre, thumb-sized */
   #takeoffWrap{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);text-align:center;pointer-events:none;z-index:8}
   #takeoffHint{font-size:12px;text-shadow:0 1px 2px #000;margin-bottom:6px;color:#ffe9a8;white-space:nowrap}
@@ -101,7 +101,7 @@
     background:rgba(0,0,0,.3);pointer-events:auto;touch-action:none}
   .tstick .dot{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(255,255,255,.7)}
   #tLeft{left:22px}#tRight{right:22px}
-  .tstick .lbl{position:absolute;left:0;right:0;top:-20px;text-align:center;font-size:11px}
+  .tstick .lbl{position:absolute;left:0;right:0;top:-20px;text-align:center;font-size:11px;text-shadow:0 1px 3px #000,0 0 4px #000}
   /* ---------- overlays ---------- */
   .overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(4,10,16,.82);
     padding:16px;overflow:auto}
@@ -197,6 +197,7 @@
     <div class="row">
       <button id="btnFly">Fly to</button>
       <button data-fly="-37.784,144.857">Braybrook</button>
+      <button data-fly="-37.7831,144.8696">Maidstone</button>
       <button data-fly="-37.8246,144.9577">Crown</button>
       <button data-fly="-37.8199,144.9834">MCG</button>
       <button data-fly="-37.8136,144.9631">CBD</button>
@@ -279,7 +280,7 @@
 <div class="overlay hidden" id="creditsCard">
   <div class="card">
     <h1>Credits</h1>
-    <p>Map data: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, under the Open Database License. Building data via the Overpass API.</p>
+    <p>Map data: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, under the Open Database License. Buildings, roads, parks and water are baked into the app from OpenStreetMap data, so it works offline — no live map connection needed where you fly. Building heights are estimated where OpenStreetMap has no height or floor count.</p>
     <p>Water &amp; ground textures: adapted from gokayfem/glsl-studies and jeantimex/threejs-water (MIT) — see CREDITS.md.</p>
     <p>This sim exists because a crash meant a front-arm replacement — learn the limits here first.</p>
     <div class="row" style="display:flex;gap:8px;margin-top:12px"><button id="btnCreditsClose" class="primary">Close</button></div>
@@ -347,7 +348,8 @@ const MINI_SE = {
   batteryWarn:0.20,
 };
 const PRESETS = {
-  'Braybrook':[-37.784,144.857], 'Crown Melbourne':[-37.8246,144.9577],
+  'Braybrook':[-37.784,144.857], 'Maidstone':[-37.7831,144.8696],
+  'Crown Melbourne':[-37.8246,144.9577],
   'MCG':[-37.8199,144.9834], 'Melbourne CBD':[-37.8136,144.9631],
   'Box Hill North':[-37.755,145.116],
 };
@@ -364,10 +366,6 @@ let origin={lat:HOME0[0], lon:HOME0[1]};
 const M_PER_DEG_LAT=110540, M_PER_DEG_LON=111320*Math.cos(origin.lat*Math.PI/180);
 function llToLocal(lat,lon){ return {x:(lon-origin.lon)*M_PER_DEG_LON, z:-(lat-origin.lat)*M_PER_DEG_LAT}; }
 function localToLL(x,z){ return {lat:origin.lat - z/M_PER_DEG_LAT, lon:origin.lon + x/M_PER_DEG_LON}; }
-function lon2tileX(lon,z){ return Math.floor((lon+180)/360*Math.pow(2,z)); }
-function lat2tileY(lat,z){ const s=Math.sin(lat*Math.PI/180); return Math.floor((0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*Math.pow(2,z)); }
-function tileX2lon(x,z){ return x/Math.pow(2,z)*360-180; }
-function tileY2lat(y,z){ const n=Math.PI*(1-2*y/Math.pow(2,z)); return 180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n))); }
 
 /* ================= GLSL, adapted from gokayfem/glsl-studies (MIT) ========
    12_deep_water_swell.glsl: hash/noise/terrain/fbm, elevation(), smallWaves(),
@@ -471,6 +469,15 @@ function textured(mat, kind){
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24,0.38,0.14), 0.4*smoothstep(.5,.8,fbm(vWp.xz*0.12+7.)));
         } else if(${kind}==2){ // road: worn asphalt
           diffuseColor.rgb *= 0.85 + 0.3*noise2(vWp.xz*2.0);
+        } else if(${kind}==3){ // ground: grass/dirt mosaic, no map photo
+          float g = fbm(vWp.xz*0.02);
+          float p = fbm(vWp.xz*0.35);
+          diffuseColor.rgb *= 0.7 + 0.6*p;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.45,0.38,0.22), 0.35*smoothstep(.55,.85,g));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30,0.42,0.18), 0.3*smoothstep(.5,.8,fbm(vWp.xz*0.12+3.)));
+        } else if(${kind}==4){ // urban blocks: worn concrete
+          diffuseColor.rgb *= 0.85 + 0.3*noise2(vWp.xz*1.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42,0.40,0.36), 0.4*smoothstep(.5,.8,fbm(vWp.xz*0.08+11.)));
         }
       }`);
   };
@@ -479,6 +486,18 @@ function textured(mat, kind){
 const buildingMat = textured(new THREE.MeshStandardMaterial({color:0xb8a88e, roughness:0.92, metalness:0.0}), 0);
 const parkMat     = textured(new THREE.MeshStandardMaterial({color:0x4d7a35, roughness:1}), 1);
 const roadMat     = textured(new THREE.MeshStandardMaterial({color:0x3c3f44, roughness:0.95}), 2);
+const groundMat   = textured(new THREE.MeshStandardMaterial({color:0x5d7a42, roughness:1}), 3);
+const urbanMat    = textured(new THREE.MeshStandardMaterial({color:0x8a8578, roughness:1}), 4);
+/* road paint: pale dashed centre lines + edge lines (unlit so they read at any sun angle) */
+const lineMat     = new THREE.MeshBasicMaterial({color:0xe8e6da, side:THREE.DoubleSide});
+/* ---- the floor: one big procedural ground plane that follows the drone.
+   It exists from page load, so the floor is never a green flash or a
+   late-loading map photo. World-position shader noise keeps it fixed in
+   the world as the plane moves. No raster tiles anywhere in the scene. ---- */
+const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), groundMat);
+groundMesh.geometry.rotateX(-Math.PI/2);
+groundMesh.position.set(0, 0, 0);
+scene.add(groundMesh);
 
 /* ---- water: swell + rain rings + swash foam + caustics (ShaderMaterial).
    Fragment-only normals from elevation()/smallWaves() derivatives, so the
@@ -487,9 +506,9 @@ const roadMat     = textured(new THREE.MeshStandardMaterial({color:0x3c3f44, rou
 function makeWaterMaterial(){
   return new THREE.ShaderMaterial({
     transparent:true, fog:false,
-    uniforms:{ uTime:{value:0} },
+    uniforms:{ uTime:{value:0}, uFade:{value:1} },
     vertexShader:`varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader:`varying vec3 vW; uniform float uTime;` + GLSL_WATER_FN + `
+    fragmentShader:`varying vec3 vW; uniform float uTime; uniform float uFade;` + GLSL_WATER_FN + `
     void main(){
       vec2 p=vW.xz;
       float t=uTime;
@@ -525,7 +544,7 @@ function makeWaterMaterial(){
       col=mix(col,vec3(.95,.97,.9),clamp(exp(-abs(sin(p.x*.05+p.y*.03+exc*3.))*4.)*.25,0.,.3));
       float dist=distance(cameraPosition,vW);
       col=mix(col,vec3(.55,.65,.72),clamp(1.-exp(-dist*0.00016),0.,1.));
-      gl_FragColor=vec4(col,0.82);
+      gl_FragColor=vec4(col,0.82*uFade);
     }`,
   });
 }
@@ -558,63 +577,30 @@ const droneBody = new THREE.Group();
 scene.add(droneBody);
 
 /* ================= world streaming =================
-   Ground: OSM raster tiles (z17) in a 7x7 grid around the drone.
-   Vectors: Overpass per ~1.1 km cell, 3x3 around the drone cell.
-   Fallback: seeded procedural suburb per cell when Overpass fails.
-   Attribution stays on screen at all times. ================= */
-const TILE_Z = 17, TILE_R = 3;
-const tileCache = new Map();   // "z/x/y" -> THREE.Texture
-const tileMeshes = new Map();  // "z/x/y" -> Mesh
-const tileLoader = new THREE.TextureLoader();
-tileLoader.setCrossOrigin('anonymous');
-function tileWorldSize(){ return 256 * 156543.03392 * Math.cos(origin.lat*Math.PI/180) / Math.pow(2, TILE_Z); }
-function updateGroundTiles(){
-  const ll = localToLL(drone.x, drone.z);
-  const cx = lon2tileX(ll.lon, TILE_Z), cy = lat2tileY(ll.lat, TILE_Z);
-  const size = tileWorldSize();
-  const want = new Set();
-  for(let dx=-TILE_R; dx<=TILE_R; dx++) for(let dy=-TILE_R; dy<=TILE_R; dy++){
-    const x=cx+dx, y=cy+dy, key=`${TILE_Z}/${x}/${y}`;
-    want.add(key);
-    if(tileMeshes.has(key)) continue;
-    const lonC = tileX2lon(x+0.5, TILE_Z), latC = tileY2lat(y+0.5, TILE_Z);
-    const p = llToLocal(latC, lonC);
-    const geo = new THREE.PlaneGeometry(size, size);
-    geo.rotateX(-Math.PI/2);
-    let mat;
-    if(tileCache.has(key)){
-      mat = new THREE.MeshStandardMaterial({map:tileCache.get(key), roughness:1});
-    } else {
-      mat = new THREE.MeshStandardMaterial({color:0x7d9b6a, roughness:1});
-      const url = `https://tile.openstreetmap.org/${TILE_Z}/${x}/${y}.png`;
-      tileLoader.load(url, tex=>{
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
-        tileCache.set(key, tex);
-        const m = tileMeshes.get(key);
-        if(m){ m.material.map = tex; m.material.color.set(0xffffff); m.material.needsUpdate = true; }
-        setStatus('osm', true);
-      }, undefined, ()=>{ setStatus('osm', false); });
-    }
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(p.x, 0, p.z);
-    mesh.userData.key = key;
-    scene.add(mesh); tileMeshes.set(key, mesh);
-  }
-  for(const [key, m] of tileMeshes){
-    if(!want.has(key)){ scene.remove(m); m.geometry.dispose(); if(m.material.map!==undefined && tileCache.get(key)!==m.material.map) m.material.dispose(); tileMeshes.delete(key); }
-  }
-}
+   Ground: one procedural plane that follows the drone (never a map photo,
+   never a green flash). Vectors: compressed DJE1 cells, baked from
+   OpenStreetMap data and shipped in the repo as 10x10-cell packs
+   (data/packs/, built by tools/pack.py), cached in IndexedDB once loaded.
+   Live Overpass is only a background refresh; the seeded procedural
+   suburb is the last resort. ================= */
 
-/* ---- Overpass cells ---- */
+/* ---- cells: baked packs -> IndexedDB -> live Overpass -> procedural ----
+   Cells are baked from OpenStreetMap and shipped in the repo as packs of
+   10x10 cells under data/packs/. The app works with zero Overpass access:
+   baked first, live Overpass only as a background refresh, procedural only
+   as a last resort. Cell data is canonical and origin-independent:
+   (u,v) are integer metres east/north of the cell SW corner; the builder
+   converts to sim-local coords at build time. ---- */
 const CELL_DEG = 0.01; // ~1.1 km
-const cells = new Map(); // "cx,cy" -> {group, boxes:[], feats:{roads:[],bldgs:[],water:[]}, procedural}
+const CELL_R = 2;      // 5x5 prefetch ring around the drone cell
+const CELL_KEEP = 3;   // unload cells further away than this
+const cells = new Map(); // "cx,cy" -> {group, boxes, feats, source, fade, fadeMats}
+const worldStats = {baked:0, idb:0, live:0, procedural:0};
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
 ];
-let overpassState = 'loading'; // loading | live | offline
 function cellKey(cx, cy){ return cx+','+cy; }
 function cellOf(x, z){
   const ll = localToLL(x, z);
@@ -623,8 +609,133 @@ function cellOf(x, z){
 function cellBBox(cx, cy){
   return {s: cy*CELL_DEG, w: cx*CELL_DEG, n: (cy+1)*CELL_DEG, e: (cx+1)*CELL_DEG};
 }
+/* ---- .bin cell format "DJE1" (encoder: tools/tile.py — keep in sync) ----
+   uvarint counts: nBld nRoad nWater nRiver nPark nUrban, then:
+   building: heightDm, nRings, ring: nPts, points
+   road/river: widthDm, nPts, points
+   water/park/urban: nRings, rings
+   points: first (u,v) absolute uvarints, rest zigzag-varint deltas. ---- */
+function decodeCell(buf){
+  const b = new Uint8Array(buf);
+  if(b.length < 10 || b[0]!==68 || b[1]!==74 || b[2]!==69 || b[3]!==49) return null;
+  let o = 4;
+  const uvar = ()=>{ let v=0, m=1; for(;;){ const c=b[o++]; v += (c&0x7F)*m; if(!(c&0x80)) return v; m *= 128; } };
+  const zig = ()=>{ const v=uvar(); return (v&1) ? -((v+1)>>1) : (v>>1); };
+  const readPts = ()=>{ const n=uvar(), out=new Array(n); let u=0, v=0;
+    for(let i=0;i<n;i++){ if(i===0){ u=uvar(); v=uvar(); } else { u+=zig(); v+=zig(); } out[i]=[u,v]; }
+    return out; };
+  const readRings = ()=>{ const n=uvar(), out=new Array(n); for(let i=0;i<n;i++) out[i]=readPts(); return out; };
+  const nB=uvar(), nR=uvar(), nW=uvar(), nRv=uvar(), nP=uvar(), nU=uvar();
+  const canon = {buildings:[], roads:[], water:[], rivers:[], parks:[], urban:[]};
+  for(let i=0;i<nB;i++) canon.buildings.push({h:uvar()/10, rings:readRings()});
+  for(let i=0;i<nR;i++) canon.roads.push({w:uvar()/10, pts:readPts()});
+  for(let i=0;i<nW;i++) canon.water.push(readRings());
+  for(let i=0;i<nRv;i++) canon.rivers.push({w:uvar()/10, pts:readPts()});
+  for(let i=0;i<nP;i++) canon.parks.push(readRings());
+  for(let i=0;i<nU;i++) canon.urban.push(readRings());
+  return canon;
+}
+function encodeCell(canon){
+  const bytes=[68,74,69,49];
+  const uvar=(v)=>{ v=Math.max(0, Math.round(v)); do{ const c=v&0x7F; v=Math.floor(v/128); if(v) bytes.push(c|0x80); else { bytes.push(c); break; } }while(true); };
+  const zig=(v)=>{ uvar(v>=0 ? v*2 : -v*2-1); };
+  const wpts=(pts)=>{ uvar(pts.length); let pu=0, pv=0;
+    pts.forEach(([u,v],i)=>{ if(i===0){ uvar(u); uvar(v); } else { zig(u-pu); zig(v-pv); } pu=u; pv=v; }); };
+  const wrings=(rings)=>{ uvar(rings.length); rings.forEach(wpts); };
+  uvar(canon.buildings.length); uvar(canon.roads.length); uvar(canon.water.length);
+  uvar(canon.rivers.length); uvar(canon.parks.length); uvar(canon.urban.length);
+  for(const b of canon.buildings){ uvar(Math.round(b.h*10)); wrings(b.rings); }
+  for(const r of canon.roads){ uvar(Math.round(r.w*10)); wpts(r.pts); }
+  for(const w of canon.water) wrings(w);
+  for(const r of canon.rivers){ uvar(Math.round(r.w*10)); wpts(r.pts); }
+  for(const p of canon.parks) wrings(p);
+  for(const u of canon.urban) wrings(u);
+  return new Uint8Array(bytes).buffer;
+}
+/* ---- IndexedDB: cells persist on the phone once loaded, even offline ---- */
+const IDB_NAME='dje-cells', IDB_STORE='cells';
+let idb=null;
+const idbReady = new Promise(res=>{
+  if(!('indexedDB' in window)) return res(null);
+  const rq=indexedDB.open(IDB_NAME,1);
+  rq.onupgradeneeded=()=>{ rq.result.createObjectStore(IDB_STORE); };
+  rq.onsuccess=()=>{ idb=rq.result; res(idb); };
+  rq.onerror=()=>res(null);
+});
+function idbGet(key){
+  return idbReady.then(()=>new Promise(res=>{
+    if(!idb) return res(null);
+    try{
+      const rq=idb.transaction(IDB_STORE,'readonly').objectStore(IDB_STORE).get(key);
+      rq.onsuccess=()=>res(rq.result||null);
+      rq.onerror=()=>res(null);
+    }catch(e){ res(null); }
+  }));
+}
+function idbPut(key, buf){
+  idbReady.then(()=>{ try{ if(idb) idb.transaction(IDB_STORE,'readwrite').objectStore(IDB_STORE).put(buf, key); }catch(e){} });
+}
+async function fetchBaked(key){
+  const [cx, cy] = key.split(',').map(Number);
+  const px=Math.floor(cx/PACK_SIZE), py=Math.floor(cy/PACK_SIZE);
+  const buf=await fetchPack(px, py);
+  if(!buf) return null;
+  return sliceFromPack(buf, cx, cy);
+}
+/* ---- baked packs: 10x10 cells per pack file (tools/pack.py) ----
+   One pack fetch covers the whole 5x5 prefetch ring, so the phone makes
+   ~4 requests per area instead of ~25. Packs are cached in memory for the
+   session (capped); individual cells are cached in IndexedDB.
+   Packs ship as base64 text (.b64): the GitHub push connector only
+   carries UTF-8, so the binary DJEP packs are base64-encoded for the
+   repo and decoded here. */
+const PACK_SIZE = 10;
+const packCache = new Map(); // "px,py" -> ArrayBuffer
+const packLoading = new Map(); // "px,py" -> Promise
+function b64ToBuf(s){
+  const bin = atob(s.replace(/\s/g,''));
+  const bytes = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return bytes.buffer;
+}
+async function fetchPack(px, py){
+  const pk = px+','+py;
+  if(packCache.has(pk)) return packCache.get(pk);
+  if(packLoading.has(pk)) return packLoading.get(pk);
+  const p = (async()=>{
+    const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(), 15000);
+    try{
+      const r=await fetch(`data/packs/${px}_${py}.b64`, {signal:ctl.signal});
+      if(!r.ok) return null;
+      const buf=b64ToBuf(await r.text());
+      if(packCache.size>12){ const first=packCache.keys().next().value; packCache.delete(first); }
+      packCache.set(pk, buf);
+      return buf;
+    }catch(e){ return null; }
+    finally{ clearTimeout(to); }
+  })();
+  packLoading.set(pk, p);
+  try{ return await p; } finally{ packLoading.delete(pk); }
+}
+/* DJEP: 'DJEP', uvarint N, N x (zig cx, zig cy, uvar off, uvar len), payload
+   of raw DJE1 cell bytes. Returns the cell's bytes, or null. */
+function sliceFromPack(buf, cx, cy){
+  const b=new Uint8Array(buf);
+  if(b.length<10 || b[0]!==68||b[1]!==74||b[2]!==69||b[3]!==80) return null;
+  let o=4;
+  const uvar=()=>{ let v=0,m=1; for(;;){ if(o>=b.length) return 0; const c=b[o++]; v+=(c&0x7F)*m; if(!(c&0x80)) return v; m*=128; } };
+  const zig=()=>{ const v=uvar(); return (v&1) ? -((v+1)>>1) : (v>>1); };
+  const n=uvar();
+  const entries=[];
+  for(let i=0;i<n;i++) entries.push([zig(),zig(),uvar(),uvar()]);
+  const payloadStart=o;
+  for(const [x,y,off,len] of entries){
+    if(x===cx && y===cy) return buf.slice(payloadStart+off, payloadStart+off+len);
+  }
+  return null;
+}
 function overpassQuery(b){
-  return `[out:json][timeout:25];(way["building"](${b.s},${b.w},${b.n},${b.e});relation["building"](${b.s},${b.w},${b.n},${b.e});way["natural"="water"](${b.s},${b.w},${b.n},${b.e});way["waterway"="riverbank"](${b.s},${b.w},${b.n},${b.e});way["waterway"="river"](${b.s},${b.w},${b.n},${b.e});way["highway"](${b.s},${b.w},${b.n},${b.e});way["leisure"="park"](${b.s},${b.w},${b.n},${b.e});way["landuse"~"^(grass|meadow|forest|recreation_ground)$"](${b.s},${b.w},${b.n},${b.e}););out body;>;out skel qt;`;
+  return `[out:json][timeout:25];(way["building"](${b.s},${b.w},${b.n},${b.e});relation["building"](${b.s},${b.w},${b.n},${b.e});way["leisure"~"^(stadium|sports_centre)$"](${b.s},${b.w},${b.n},${b.e});relation["leisure"~"^(stadium|sports_centre)$"](${b.s},${b.w},${b.n},${b.e});way["natural"="water"](${b.s},${b.w},${b.n},${b.e});way["waterway"="riverbank"](${b.s},${b.w},${b.n},${b.e});way["waterway"="river"](${b.s},${b.w},${b.n},${b.e});way["highway"](${b.s},${b.w},${b.n},${b.e});way["leisure"="park"](${b.s},${b.w},${b.n},${b.e});way["landuse"~"^(grass|meadow|forest|recreation_ground|residential|commercial|industrial|retail)$"](${b.s},${b.w},${b.n},${b.e}););out body;>;out skel qt;`;
 }
 async function fetchOverpass(b){
   // Race all mirrors in parallel; first good response wins, so a dead
@@ -643,161 +754,376 @@ async function fetchOverpass(b){
   const results = await Promise.all(OVERPASS.map(one));
   return results.find(r=>r) || null;
 }
+async function fetchOverpassRetry(b){
+  const data = await fetchOverpass(b);
+  if(data) return data;
+  await new Promise(r=>setTimeout(r, 4000));
+  return await fetchOverpass(b);
+}
 function seededRand(seed){ let s = seed>>>0 || 1; return ()=>{ s = (s*1664525 + 1013904223)>>>0; return s/4294967296; }; }
-function parseHeight(tags){
+const ROAD_WIDTHS = {motorway:12, trunk:10, primary:9, secondary:8, tertiary:7, residential:6, service:4, footway:2, path:2, cycleway:2};
+const PARK_LANDUSE = new Set(['grass','meadow','forest','recreation_ground']);
+const URBAN_LANDUSE = new Set(['residential','commercial','industrial','retail']);
+const CELL_W = CELL_DEG*M_PER_DEG_LON, CELL_H = CELL_DEG*M_PER_DEG_LAT; // ~880 x 1105 m
+/* Heights are estimated where OSM has none — never presented as surveyed.
+   Rule (same as the bake, tools/tile.py): height tag > levels*3 > type+area. */
+function parseHeight(tags, areaM2){
   if(tags.height){ const m = parseFloat(String(tags.height)); if(isFinite(m) && m>2 && m<200) return m; }
   if(tags['building:levels']){ const l = parseFloat(tags['building:levels']); if(isFinite(l)) return clamp(l*3, 6, 90); }
+  const b = (tags.building||'').trim();
+  if(['house','detached','semidetached_house','terrace','bungalow','cabin','hut'].includes(b)) return 6;
+  if(['apartments','flat','dormitory'].includes(b)) return 9;
+  if(b==='residential') return areaM2>=300 ? 9 : 6;
+  if(['commercial','retail','office','public','civic','school','church','hospital','hotel'].includes(b)) return areaM2>2000 ? 12 : 9;
+  if(['industrial','warehouse','factory','storage_tank','silo'].includes(b)) return areaM2>5000 ? 10 : 8;
+  if(['garage','garages','shed','roof','carport'].includes(b)) return 3.5;
+  if(tags.leisure==='stadium') return 25;
+  if(tags.leisure==='sports_centre') return 12;
   return 8;
 }
-function buildCellFromOSM(cx, cy, data){
-  const group = new THREE.Group();
+function ringAreaUV(ring){
+  let a=0;
+  for(let i=0;i<ring.length;i++){ const [x1,y1]=ring[i], [x2,y2]=ring[(i+1)%ring.length]; a+=x1*y2-x2*y1; }
+  return Math.abs(a)/2;
+}
+function pointInRingUV(p, ring){
+  let inside=false;
+  for(let i=0, j=ring.length-1; i<ring.length; j=i++){
+    const [xi, yi]=ring[i], [xj, yj]=ring[j];
+    if(((yi>p[1])!==(yj>p[1])) && (p[0] < (xj-xi)*(p[1]-yi)/(yj-yi)+xi)) inside=!inside;
+  }
+  return inside;
+}
+/* Join split multipolygon member ways into closed rings (by node id). */
+function assembleRings(memberWays){
+  const pool = memberWays.map(w=>[...w]);
+  const rings=[];
+  while(pool.length){
+    let ring = pool.shift();
+    let guard=0;
+    while(ring[0]!==ring[ring.length-1] && guard++<50){
+      const end=ring[ring.length-1];
+      const idx=pool.findIndex(w=>w[0]===end || w[w.length-1]===end);
+      if(idx<0) break;
+      let w=pool.splice(idx,1)[0];
+      if(w[w.length-1]===end) w=w.slice().reverse();
+      ring = ring.concat(w.slice(1));
+    }
+    if(ring[0]===ring[ring.length-1] && ring.length>=4) rings.push(ring);
+  }
+  return rings;
+}
+/* Overpass JSON -> canonical cell data (cell-local u,v metres).
+   Assembles relation multipolygons (outer rings + holes); member ways are
+   not also built as standalone ways. */
+function overpassToCanonical(cx, cy, data){
+  const b = cellBBox(cx, cy);
+  const toUV = (lat, lon)=>[Math.round((lon-b.w)*M_PER_DEG_LON), Math.round((lat-b.s)*M_PER_DEG_LAT)];
   const nodes = new Map();
   for(const el of data.elements) if(el.type==='node') nodes.set(el.id, el);
-  const ways = data.elements.filter(e=>e.type==='way' && e.nodes && e.nodes.length>2);
-  const bldgGeos = [], waterGeos = [], parkGeos = [], roadPos = [];
-  const boxes = []; // collision AABBs {minX,maxX,minZ,maxZ,h}
-  const feats = {roads:[], bldgs:[], water:[]};
-  let bCount = 0;
-  for(const w of ways){
-    const t = w.tags || {};
-    const pts = w.nodes.map(id=>nodes.get(id)).filter(Boolean);
-    if(pts.length < 2) continue;
-    const local = pts.map(n=>llToLocal(n.lat, n.lon));
-    if(t.building && pts.length >= 4 && bCount < 600){
-      const h = parseHeight(t);
-      const shape = new THREE.Shape(local.map(p=>new THREE.Vector2(p.x, -p.z)));
-      try{
-        const g = new THREE.ExtrudeGeometry(shape, {depth:h, bevelEnabled:false});
-        g.rotateX(-Math.PI/2); // (x,y,0..h) -> (x, 0..h, z): depth is already vertical
-        bldgGeos.push(g);
-        let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9;
-        for(const p of local){ minX=Math.min(minX,p.x); maxX=Math.max(maxX,p.x); minZ=Math.min(minZ,p.z); maxZ=Math.max(maxZ,p.z); }
-        if(maxX-minX > 2 && maxZ-minZ > 2){ boxes.push({minX,maxX,minZ,maxZ,h}); feats.bldgs.push([minX,minZ,maxX,maxZ]); }
-        bCount++;
-      }catch(e){ /* bad polygon, skip */ }
-    } else if(t.natural==='water' || t.waterway==='riverbank'){
-      if(pts.length >= 4){
-        const shape = new THREE.Shape(local.map(p=>new THREE.Vector2(p.x, -p.z)));
-        try{ const g = new THREE.ShapeGeometry(shape); g.rotateX(-Math.PI/2); g.translate(0, 0.35, 0); waterGeos.push(g); feats.water.push(local.map(p=>[p.x,p.z])); }catch(e){}
-      }
-    } else if(t.waterway==='river'){
-      addRibbon(local, 12, roadPos); feats.water.push(local.map(p=>[p.x,p.z]));
-    } else if(t.highway){
-      const wdt = {'motorway':12,'trunk':10,'primary':9,'secondary':8,'tertiary':7,'residential':6,'service':4,'footway':2,'path':2,'cycleway':2}[t.highway] || 5;
-      addRibbon(local, wdt, roadPos); feats.roads.push(local.map(p=>[p.x,p.z]));
-    } else if(t.leisure==='park' || t.landuse){
-      if(pts.length >= 4){
-        const shape = new THREE.Shape(local.map(p=>new THREE.Vector2(p.x, -p.z)));
-        try{ const g = new THREE.ShapeGeometry(shape); g.rotateX(-Math.PI/2); g.translate(0, 0.12, 0); parkGeos.push(g); }catch(e){}
-      }
+  const ways = new Map();
+  for(const el of data.elements) if(el.type==='way' && el.nodes) ways.set(el.id, el);
+  const canon = {buildings:[], roads:[], water:[], rivers:[], parks:[], urban:[]};
+  const usedAsMember = new Set();
+  const toUVRing = ids=>ids.map(id=>nodes.get(id)).filter(Boolean).map(n=>toUV(n.lat, n.lon)).filter(r=>r.length>=3);
+  for(const el of data.elements){
+    if(el.type!=='relation' || !el.members) continue;
+    const t = el.tags || {};
+    const kind = (t.building || t.leisure==='stadium' || t.leisure==='sports_centre') ? 'building' : (t.natural==='water' || t.waterway==='riverbank') ? 'water'
+      : (t.leisure==='park' || PARK_LANDUSE.has(t.landuse)) ? 'park'
+      : URBAN_LANDUSE.has(t.landuse) ? 'urban' : null;
+    if(!kind) continue;
+    const outerWays=[], innerWays=[];
+    for(const m of el.members){
+      if(m.type!=='way') continue;
+      const w = ways.get(m.ref); if(!w || !w.nodes) continue;
+      usedAsMember.add(m.ref);
+      if(m.role==='inner') innerWays.push(w.nodes); else outerWays.push(w.nodes);
+    }
+    const outers = assembleRings(outerWays), inners = assembleRings(innerWays);
+    if(!outers.length) continue;
+    for(const outer of outers){
+      const holes = inners.filter(inn=>pointInRingUV(inn[0], outer));
+      const rings = [outer, ...holes].map(ids=>ids.map(id=>nodes.get(id)).filter(Boolean).map(n=>toUV(n.lat, n.lon))).filter(r=>r.length>=3);
+      if(!rings.length) continue;
+      if(kind==='building') canon.buildings.push({h:parseHeight(t, ringAreaUV(rings[0])), rings});
+      else if(kind==='water') canon.water.push(rings);
+      else if(kind==='park') canon.parks.push(rings);
+      else canon.urban.push(rings);
     }
   }
-  if(bldgGeos.length){ const m = new THREE.Mesh(mergeGeometries(bldgGeos, false), buildingMat); group.add(m); bldgGeos.forEach(g=>g.dispose()); }
-  if(waterGeos.length){ const m = new THREE.Mesh(mergeGeometries(waterGeos, false), waterMat); group.add(m); waterGeos.forEach(g=>g.dispose()); }
-  if(parkGeos.length){ const m = new THREE.Mesh(mergeGeometries(parkGeos, false), parkMat); group.add(m); parkGeos.forEach(g=>g.dispose()); }
-  if(roadPos.length){
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
-    g.computeVertexNormals();
-    group.add(new THREE.Mesh(g, roadMat));
+  let bCount=0;
+  for(const w of ways.values()){
+    if(usedAsMember.has(w.id)) continue;
+    const t=w.tags||{};
+    const pts=w.nodes.map(id=>nodes.get(id)).filter(Boolean);
+    if(pts.length<2) continue;
+    const uv=pts.map(n=>toUV(n.lat,n.lon));
+    if((t.building || t.leisure==='stadium' || t.leisure==='sports_centre') && pts.length>=4 && bCount<3000){
+      const area=ringAreaUV(uv);
+      if(area<2) continue;
+      canon.buildings.push({h:parseHeight(t,area), rings:[uv]});
+      bCount++;
+    } else if(t.natural==='water' || t.waterway==='riverbank'){
+      if(pts.length>=4) canon.water.push([uv]);
+    } else if(t.waterway==='river'){
+      canon.rivers.push({w:12, pts:uv});
+    } else if(t.highway==='pedestrian' && pts.length>=4 && w.nodes[0]===w.nodes[w.nodes.length-1]){
+      canon.urban.push([uv]);
+    } else if(t.highway){
+      canon.roads.push({w:ROAD_WIDTHS[t.highway]||5, pts:uv});
+    } else if(t.leisure==='park' || PARK_LANDUSE.has(t.landuse)){
+      if(pts.length>=4) canon.parks.push([uv]);
+    } else if(URBAN_LANDUSE.has(t.landuse)){
+      if(pts.length>=4) canon.urban.push([uv]);
+    }
   }
-  scene.add(group);
-  return {group, boxes, feats, procedural:false};
+  return canon;
 }
-/* flat ribbon strip along a polyline, at y=0.15 */
-function addRibbon(pts, width, out){
+/* per-cell material clones: the cell fades in by ramping opacity, so shared
+   materials can't be used. Re-applies textured() (clone() drops it). */
+function cellCloneMat(base, kind){
+  const m = base.clone();
+  if(kind!==undefined) textured(m, kind);
+  m.transparent = true; m.opacity = 0;
+  m.userData.isCellClone = true;
+  return m;
+}
+const waterClones = new Set(); // per-cell water materials, for uTime updates
+function buildCellGroup(cx, cy, canon){
+  const group = new THREE.Group();
+  const p0 = llToLocal(cy*CELL_DEG, cx*CELL_DEG); // cell SW corner, sim-local
+  const toSim = ([u,v])=>({x: p0.x+u, z: p0.z-v});
+  const closeRing = r=>{ const c=[...r]; if(c.length && (c[0][0]!==c[c.length-1][0] || c[0][1]!==c[c.length-1][1])) c.push(c[0]); return c; };
+  const shapeOf = rings=>{
+    const s = closeRing(rings[0]).map(p=>{ const q=toSim(p); return new THREE.Vector2(q.x, -q.z); });
+    const shape = new THREE.Shape(s);
+    for(let i=1;i<rings.length;i++){
+      const h = closeRing(rings[i]).map(p=>{ const q=toSim(p); return new THREE.Vector2(q.x, -q.z); });
+      shape.holes.push(new THREE.Path(h));
+    }
+    return shape;
+  };
+  const boxes = [], feats = {roads:[], bldgs:[], water:[]};
+  const fadeMats = [];
+  const bldgGeos=[], waterGeos=[], parkGeos=[], urbanGeos=[];
+  const roadPos=[], linePos=[], riverPos=[];
+  for(const b of canon.buildings){
+    const simRings = b.rings.map(r=>r.map(toSim));
+    try{
+      const g = new THREE.ExtrudeGeometry(shapeOf(b.rings), {depth:b.h, bevelEnabled:false});
+      g.rotateX(-Math.PI/2);
+      bldgGeos.push(g);
+      let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9;
+      for(const p of simRings[0]){ minX=Math.min(minX,p.x); maxX=Math.max(maxX,p.x); minZ=Math.min(minZ,p.z); maxZ=Math.max(maxZ,p.z); }
+      if(maxX-minX>2 && maxZ-minZ>2){ boxes.push({minX,maxX,minZ,maxZ,h:b.h}); feats.bldgs.push([minX,minZ,maxX,maxZ]); }
+    }catch(e){ /* bad polygon, skip */ }
+  }
+  const flatInto = (ringsList, out, y)=>{
+    for(const rings of ringsList){
+      try{ const g = new THREE.ShapeGeometry(shapeOf(rings)); g.rotateX(-Math.PI/2); g.translate(0, y, 0); out.push(g); }catch(e){}
+    }
+  };
+  flatInto(canon.water, waterGeos, 0.35);
+  flatInto(canon.parks, parkGeos, 0.12);
+  flatInto(canon.urban, urbanGeos, 0.06);
+  for(const rings of canon.water) feats.water.push(rings[0].map(toSim).map(p=>[p.x,p.z]));
+  for(const r of canon.rivers){
+    const sim = r.pts.map(toSim);
+    addRibbon(sim, r.w, riverPos, 0.35);
+    feats.water.push(sim.map(p=>[p.x,p.z]));
+  }
+  for(const r of canon.roads){
+    const sim = r.pts.map(toSim);
+    addRibbon(sim, r.w, roadPos, 0.15);
+    if(r.w>=5) addCentreDashes(sim, linePos);
+    if(r.w>=9) addEdgeLines(sim, r.w, linePos);
+    feats.roads.push(sim.map(p=>[p.x,p.z]));
+  }
+  const addMesh = (geos, mat, fade)=>{
+    if(!geos.length) return;
+    const m = new THREE.Mesh(mergeGeometries(geos, false), mat);
+    group.add(m); geos.forEach(g=>g.dispose());
+    if(fade) fadeMats.push(mat);
+  };
+  const ribbonMesh = (pos, mat, fade)=>{
+    if(!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if(mat!==lineMat) g.computeVertexNormals();
+    group.add(new THREE.Mesh(g, mat));
+    if(fade) fadeMats.push(mat);
+  };
+  let wm = null;
+  if(waterGeos.length || riverPos.length){
+    wm = waterMat.clone();
+    wm.userData.isWaterClone = true;
+    if(wm.uniforms && wm.uniforms.uFade){ wm.uniforms.uFade.value = 0; waterClones.add(wm); }
+    else { wm.transparent = true; wm.opacity = 0; }
+    fadeMats.push(wm);
+  }
+  addMesh(bldgGeos, cellCloneMat(buildingMat, 0), true);
+  addMesh(waterGeos, wm, false);
+  ribbonMesh(riverPos, wm, false);
+  addMesh(parkGeos, cellCloneMat(parkMat, 1), true);
+  addMesh(urbanGeos, cellCloneMat(urbanMat, 4), true);
+  ribbonMesh(roadPos, cellCloneMat(roadMat, 2), true);
+  ribbonMesh(linePos, cellCloneMat(lineMat), true);
+  return {group, boxes, feats, fade:0, fadeStart:0, fadeMats}; // fadeStart set on first render (below) — a 25-cell pack burst can take longer than the 0.7 s fade to build, so a build-time start would let early cells expire to full opacity before ever rendering (a pop, not a fade).
+}
+/* flat ribbon strip along a polyline, at height y */
+function addRibbon(pts, width, out, y=0.15){
   const hw = width/2;
   for(let i=0;i<pts.length-1;i++){
     const a=pts[i], b=pts[i+1];
     const dx=b.x-a.x, dz=b.z-a.z, len=Math.hypot(dx,dz); if(len<0.01) continue;
     const nx=-dz/len*hw, nz=dx/len*hw;
-    out.push(a.x+nx,0.15,a.z+nz, b.x+nx,0.15,b.z+nz, b.x-nx,0.15,b.z-nz,
-             a.x+nx,0.15,a.z+nz, b.x-nx,0.15,b.z-nz, a.x-nx,0.15,a.z-nz);
+    out.push(a.x+nx,y,a.z+nz, b.x+nx,y,b.z+nz, b.x-nx,y,b.z-nz,
+             a.x+nx,y,a.z+nz, b.x-nx,y,b.z-nz, a.x-nx,y,a.z-nz);
   }
 }
-/* procedural fallback suburb: grid streets + box buildings + a river band */
-function buildProceduralCell(cx, cy){
-  const group = new THREE.Group();
-  const rnd = seededRand(cx*73856093 ^ cy*19349663);
-  const b = cellBBox(cx, cy);
-  const c = llToLocal((b.s+b.n)/2, (b.w+b.e)/2);
-  const half = 550;
-  const boxes = [], feats = {roads:[], bldgs:[], water:[]};
-  const bldgGeos = [], roadPos = [];
-  // streets every ~110 m
-  for(let gx=-5; gx<=5; gx++){
-    const x = c.x + gx*110, z0 = c.z-half, z1 = c.z+half;
-    addRibbon([{x, z:z0},{x, z:z1}], 6, roadPos); feats.roads.push([[x,z0],[x,z1]]);
-    const z = c.z + gx*110, x0 = c.x-half, x1 = c.x+half;
-    addRibbon([{x:x0, z},{x:x1, z}], 6, roadPos); feats.roads.push([[x0,z],[x1,z]]);
+/* pale dashed centre line (2 m dash, 3 m gap), continuous along the road */
+function addCentreDashes(pts, out){
+  let dashOn=true, dashLeft=2;
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i], b=pts[i+1];
+    const dx=b.x-a.x, dz=b.z-a.z, len=Math.hypot(dx,dz); if(len<0.01) continue;
+    const ux=dx/len, uz=dz/len, nx=-uz, nz=ux, hw=0.09;
+    let t=0;
+    while(t<len){
+      const step=Math.min(dashLeft, len-t);
+      if(dashOn){
+        const x0=a.x+ux*t, z0=a.z+uz*t, x1=a.x+ux*(t+step), z1=a.z+uz*(t+step);
+        out.push(x0+nx*hw,0.22,z0+nz*hw, x1+nx*hw,0.22,z1+nz*hw, x1-nx*hw,0.22,z1-nz*hw,
+                 x0+nx*hw,0.22,z0+nz*hw, x1-nx*hw,0.22,z1-nz*hw, x0-nx*hw,0.22,z0-nz*hw);
+      }
+      t+=step; dashLeft-=step;
+      if(dashLeft<=0){ dashOn=!dashOn; dashLeft=dashOn?2:3; }
+    }
   }
-  // blocks with buildings
+}
+/* solid edge lines on wide roads, 0.4 m inside each edge */
+function addEdgeLines(pts, width, out){
+  const off = width/2-0.4;
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i], b=pts[i+1];
+    const dx=b.x-a.x, dz=b.z-a.z, len=Math.hypot(dx,dz); if(len<0.01) continue;
+    const nx=-dz/len, nz=dx/len;
+    for(const s of [1,-1]){
+      const ox=nx*off*s, oz=nz*off*s;
+      addRibbon([{x:a.x+ox, z:a.z+oz}, {x:b.x+ox, z:b.z+oz}], 0.18, out, 0.22);
+    }
+  }
+}
+/* procedural fallback suburb, as canonical cell data (last resort only) */
+function proceduralCanonical(cx, cy){
+  const rnd = seededRand(cx*73856093 ^ cy*19349663);
+  const canon = {buildings:[], roads:[], water:[], rivers:[], parks:[], urban:[]};
+  const cu = CELL_W/2, cv = CELL_H/2; // cell centre in (u,v)
+  for(let gx=-5; gx<=5; gx++){
+    const u = cu + gx*110;
+    if(u>=0 && u<=CELL_W) canon.roads.push({w:6, pts:[[u,0],[u,CELL_H]]});
+    const v = cv + gx*110;
+    if(v>=0 && v<=CELL_H) canon.roads.push({w:6, pts:[[0,v],[CELL_W,v]]});
+  }
   for(let gx=-5; gx<5; gx++) for(let gz=-5; gz<5; gz++){
     if(rnd()<0.25) continue; // park / empty lot
-    const bx = c.x + gx*110 + 55, bz = c.z + gz*110 + 55;
+    const bu = cu + gx*110 + 55, bv = cv + gz*110 + 55;
     const w = 18+rnd()*30, d = 18+rnd()*30, h = 6+rnd()*rnd()*22;
-    const shape = new THREE.Shape([
-      new THREE.Vector2(bx-w/2, -(bz-d/2)), new THREE.Vector2(bx+w/2, -(bz-d/2)),
-      new THREE.Vector2(bx+w/2, -(bz+d/2)), new THREE.Vector2(bx-w/2, -(bz+d/2))]);
-    const g = new THREE.ExtrudeGeometry(shape, {depth:h, bevelEnabled:false});
-    g.rotateX(-Math.PI/2); // depth already vertical, 0..h
-    bldgGeos.push(g);
-    boxes.push({minX:bx-w/2, maxX:bx+w/2, minZ:bz-d/2, maxZ:bz+d/2, h});
-    feats.bldgs.push([bx-w/2, bz-d/2, bx+w/2, bz+d/2]);
+    canon.buildings.push({h, rings:[[[bu-w/2,bv-d/2],[bu+w/2,bv-d/2],[bu+w/2,bv+d/2],[bu-w/2,bv+d/2]]]});
   }
-  // a river band across the cell for water practice (only in some cells)
   if(((cx*7+cy*13)%3+3)%3===0){
-    const g = new THREE.PlaneGeometry(1100, 60); g.rotateX(-Math.PI/2); g.translate(c.x, 0.35, c.z+180);
-    group.add(new THREE.Mesh(g, waterMat));
-    feats.water.push([[c.x-550,c.z+150],[c.x+550,c.z+150],[c.x+550,c.z+210],[c.x-550,c.z+210]]);
+    canon.water.push([[[0,cv+150],[CELL_W,cv+150],[CELL_W,cv+210],[0,cv+210]]]);
   }
-  if(bldgGeos.length){ group.add(new THREE.Mesh(mergeGeometries(bldgGeos, false), buildingMat)); bldgGeos.forEach(g=>g.dispose()); }
-  if(roadPos.length){
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
-    g.computeVertexNormals();
-    group.add(new THREE.Mesh(g, roadMat));
-  }
-  scene.add(group);
-  return {group, boxes, feats, procedural:true};
+  return canon;
 }
 const loadingCells = new Set();
+const refreshedCells = new Set(); // live refresh attempted once per session per cell
+function buildAndAddCell(cx, cy, canon, source){
+  const cell = buildCellGroup(cx, cy, canon);
+  cell.source = source;
+  scene.add(cell.group);
+  cells.set(cellKey(cx, cy), cell);
+  worldStats[source]=(worldStats[source]||0)+1;
+  updateStatusLine();
+}
+function disposeCell(key, cell){
+  scene.remove(cell.group);
+  cell.group.traverse(o=>{
+    if(o.geometry) o.geometry.dispose();
+    if(o.material){
+      if(o.material.userData && o.material.userData.isWaterClone) waterClones.delete(o.material);
+      if(o.material.userData && o.material.userData.isCellClone) o.material.dispose();
+    }
+  });
+  cells.delete(key);
+  if(cell.source) worldStats[cell.source]=Math.max(0,(worldStats[cell.source]||0)-1);
+}
+/* Background refresh: a cell built from baked/IDB data gets one live
+   Overpass attempt per session; a success silently refreshes the IndexedDB
+   copy for next boot (the visible cell is never swapped mid-flight). */
+async function refreshCellLive(cx, cy){
+  const key=cellKey(cx, cy);
+  if(refreshedCells.has(key)) return; refreshedCells.add(key);
+  try{
+    const data = await fetchOverpass(cellBBox(cx, cy));
+    if(data && data.elements && data.elements.length){
+      const canon = overpassToCanonical(cx, cy, data);
+      if(canon) idbPut(key, encodeCell(canon));
+    }
+  }catch(e){ /* offline is fine — baked data is already showing */ }
+}
 async function loadCell(cx, cy){
   const key = cellKey(cx, cy);
   if(cells.has(key) || loadingCells.has(key)) return;
   loadingCells.add(key);
-  const b = cellBBox(cx, cy);
-  const data = await fetchOverpass(b);
-  loadingCells.delete(key);
-  if(cells.has(key)) return;
-  let cell;
-  if(data && data.elements && data.elements.length){
-    cell = buildCellFromOSM(cx, cy, data);
-    overpassState = 'live';
-  } else {
-    cell = buildProceduralCell(cx, cy);
-    overpassState = 'offline';
-  }
-  cells.set(key, cell);
   updateStatusLine();
+  const oLat = origin.lat, oLon = origin.lon; // drop the result if recentered meanwhile
+  try{
+    let canon=null, source=null, buf=null;
+    buf = await idbGet(key);
+    if(buf){ canon=decodeCell(buf); if(canon) source='idb'; }
+    if(!canon){
+      buf = await fetchBaked(key);
+      if(buf){ canon=decodeCell(buf); if(canon){ source='baked'; idbPut(key, buf); } }
+    }
+    if(!canon){
+      const data = await fetchOverpassRetry(cellBBox(cx, cy));
+      if(data && data.elements && data.elements.length){
+        canon = overpassToCanonical(cx, cy, data);
+        if(canon){ source='live'; idbPut(key, encodeCell(canon)); }
+      }
+    }
+    if(!canon){ canon = proceduralCanonical(cx, cy); source='procedural'; }
+    if(cells.has(key) || origin.lat!==oLat || origin.lon!==oLon) return;
+    buildAndAddCell(cx, cy, canon, source);
+    if(source==='idb' || source==='baked') refreshCellLive(cx, cy);
+  } finally {
+    loadingCells.delete(key);
+    updateStatusLine();
+  }
 }
 function updateCells(){
   const {cx, cy} = cellOf(drone.x, drone.z);
-  for(let dx=-1; dx<=1; dx++) for(let dy=-1; dy<=1; dy++) loadCell(cx+dx, cy+dy);
+  // Prefetch a 5x5 ring, nearest first, biased toward the direction of travel
+  // so cells ahead of the drone load before cells behind it.
+  const sp = Math.hypot(drone.vx, drone.vz);
+  const ax = sp>1 ? drone.vx/sp : 0, ay = sp>1 ? -drone.vz/sp : 0;
+  const want=[];
+  for(let dx=-CELL_R; dx<=CELL_R; dx++) for(let dy=-CELL_R; dy<=CELL_R; dy++){
+    want.push([cx+dx, cy+dy, Math.hypot(dx,dy) - (dx*ax + dy*ay)*0.6]);
+  }
+  want.sort((a,b)=>a[2]-b[2]);
+  for(const [x,y] of want) loadCell(x,y);
   for(const [key, cell] of cells){
     const [ccx, ccy] = key.split(',').map(Number);
-    if(Math.abs(ccx-cx)>2 || Math.abs(ccy-cy)>2){
-      scene.remove(cell.group);
-      cell.group.traverse(o=>{ if(o.geometry) o.geometry.dispose(); });
-      cells.delete(key);
-    }
+    if(Math.abs(ccx-cx)>CELL_KEEP || Math.abs(ccy-cy)>CELL_KEEP) disposeCell(key, cell);
   }
 }
 function clearWorld(){
-  for(const [key, m] of tileMeshes){ scene.remove(m); m.geometry.dispose(); }
-  tileMeshes.clear(); tileCache.clear();
-  for(const [, cell] of cells){ scene.remove(cell.group); cell.group.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); }
-  cells.clear(); loadingCells.clear();
+  for(const [key, cell] of cells) disposeCell(key, cell);
+  cells.clear(); loadingCells.clear(); refreshedCells.clear();
+  worldStats.baked=worldStats.idb=worldStats.live=worldStats.procedural=0;
 }
 function allBoxes(){
   const out = [];
@@ -1265,15 +1591,24 @@ training.setMode = function(mode){
 };
 
 /* ================= status line ================= */
-const statusFlags = {osm:null, overpass:null, pad:null, shader:'OK'};
+const statusFlags = {pad:null, shader:'OK'};
 function setStatus(kind, ok){ statusFlags[kind]=ok; updateStatusLine(); }
 function updateStatusLine(){
-  const map = statusFlags.osm===true ? 'Map: live' : statusFlags.osm===false ? 'Map: offline' : 'Map: loading';
-  const bld = overpassState==='live' ? 'Buildings: live' : overpassState==='offline' ? 'Buildings: procedural' : 'Buildings: loading';
+  // Building source is the centre cell's source — honest about what the
+  // drone is actually flying over right now (cached = baked repo data or
+  // IndexedDB, live = Overpass, procedural = made-up fallback suburb).
+  const {cx, cy} = cellOf(drone.x, drone.z);
+  const centre = cells.get(cellKey(cx, cy));
+  let bld;
+  if(centre) bld = (centre.source==='idb'||centre.source==='baked') ? 'Buildings: cached' : centre.source==='live' ? 'Buildings: live' : 'Buildings: procedural';
+  else if(loadingCells.size) bld = 'Buildings: loading';
+  else bld = 'Buildings: —';
+  const total = worldStats.baked+worldStats.idb+worldStats.live+worldStats.procedural;
+  if(total) bld += ' ('+total+' cells)';
   const pad = statusFlags.pad ? 'Pad: '+statusFlags.pad : 'Pad: none';
   const sh = 'Shaders: '+statusFlags.shader;
   const mode = training.active ? 'Training L'+(training.lesson+1) : 'Free Fly';
-  $('status').textContent = [mode, map, bld, pad, sh].join('  ·  ');
+  $('status').textContent = [mode, bld, pad, sh].join('  ·  ');
 }
 
 /* ================= input: gamepad + keyboard + touch ================= */
@@ -1451,7 +1786,8 @@ const compassCv = $('compassCv').getContext('2d');
 function drawCompass(){
   const w=230, h=26, c=compassCv;
   c.clearRect(0,0,w,h);
-  c.fillStyle='rgba(255,255,255,0.85)'; c.font='10px sans-serif'; c.textAlign='center';
+  c.fillStyle='rgba(0,0,0,0.45)'; c.fillRect(0,0,w,h); // backdrop: tape washes out over pale sky
+  c.fillStyle='rgba(255,255,255,0.95)'; c.font='10px sans-serif'; c.textAlign='center';
   const deg = ((drone.heading*180/Math.PI)%360+360)%360;
   for(let d=-60; d<=60; d+=15){
     const a = deg+d;
@@ -1507,10 +1843,14 @@ function drawMinimap(){
   const [hx,hy]=toPx(drone.home.x, drone.home.z);
   c.fillStyle='#8ef0a0'; c.font='bold 13px sans-serif'; c.textAlign='center';
   c.fillText('H', hx, hy+4);
-  // drone arrow (north-up map, heading 0 = up)
+  // drone arrow (north-up map, heading 0 = up). Shaft + head: reads as an
+  // arrow at phone size, unlike the old fat triangle (its bulk sits
+  // tail-ward, which read as pointing backwards). No outline — a dark
+  // stroke ate the tip at this size. Rotation sign verified by
+  // rendered-pixel test at 0/90/180/270 (apex points N/E/S/W): do NOT flip.
   c.save(); c.translate(S/2,S/2); c.rotate(drone.heading);
   c.fillStyle='#fff';
-  c.beginPath(); c.moveTo(0,-8); c.lineTo(5,6); c.lineTo(-5,6); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(0,-12); c.lineTo(5,-4); c.lineTo(2,-4); c.lineTo(2,6); c.lineTo(-2,6); c.lineTo(-2,-4); c.lineTo(-5,-4); c.closePath(); c.fill();
   c.restore();
   // range ring
   c.strokeStyle='rgba(255,255,255,0.3)';
@@ -1560,7 +1900,7 @@ function recenter(lat, lon, label){
   drone.vx=drone.vz=drone.vy=0; drone.state='landed'; drone.airborne=false; rth.active=false;
   drone.home={x:0,z:0};
   if(training.active) training.startLesson(training.lesson);
-  updateGroundTiles(); updateCells();
+  updateCells();
   setWarn('Moved to '+(label||(lat.toFixed(4)+', '+lon.toFixed(4))), 2500);
 }
 function flyToInput(){
@@ -1637,13 +1977,13 @@ function start(mode){
     $('touch').classList.remove('hidden');
   }
   training.setMode(mode);
-  updateGroundTiles(); updateCells(); updateStatusLine();
+  updateCells(); updateStatusLine();
   // shader fallback check: compile now; if the water/sky shader fails on a
   // strict compiler, swap water to the plain material and keep flying.
   try{ renderer.compile(scene, camera); }
   catch(e){
     console.warn('shader compile failed, using fallback water:', e);
-    scene.traverse(o=>{ if(o.material===waterMat) o.material = waterMatFallback; });
+    scene.traverse(o=>{ if(o.material && (o.material===waterMat || (o.material.userData && o.material.userData.isWaterClone))) o.material = waterMatFallback; });
     waterMat = waterMatFallback;
     statusFlags.shader = 'fallback (water simplified)';
     updateStatusLine();
@@ -1677,6 +2017,7 @@ function updateCamera(dt){
     camera.lookAt(drone.x, drone.y, drone.z);
   }
   skyDome.position.set(drone.x, 0, drone.z);
+  groundMesh.position.set(drone.x, 0, drone.z); // the floor follows the drone
 }
 function frame(now){
   requestAnimationFrame(frame);
@@ -1684,14 +2025,32 @@ function frame(now){
   const t = now/1000;
   skyMat.uniforms.uTime.value = t;
   if(waterMat.uniforms) waterMat.uniforms.uTime.value = t;
-  for(const m of [buildingMat, parkMat, roadMat]){ if(m.userData.shader) m.userData.shader.uniforms.uTime.value = t; }
+  for(const m of waterClones){ if(m.uniforms) m.uniforms.uTime.value = t; }
+  for(const m of [buildingMat, parkMat, roadMat, groundMat, urbanMat]){ if(m.userData.shader) m.userData.shader.uniforms.uTime.value = t; }
   if(started && !paused){
     pollInput();
     stepFlight(dt);
     training.tick(dt);
     calibTick();
-    if(now-tileT>700){ tileT=now; updateGroundTiles(); updateCells(); }
+    if(now-tileT>700){ tileT=now; updateCells(); }
     updateHUD(now);
+  }
+  // cell fade-in: new geometry ramps from invisible over ~0.7 s of WALL time,
+  // never pops. (Wall time, not dt: dt is clamped to 0.05 s for the flight
+  // model, so a dt-driven fade would take 7+ s on a slow frame rate. And
+  // performance.now(), not the rAF timestamp: a queued frame can carry a
+  // stale timestamp from before the cell existed, which went negative.
+  // fadeStart is set on the first frame the cell renders, not at build:
+  // a 25-cell pack burst can take longer than 0.7 s to build.)
+  for(const [,cell] of cells){
+    if(cell.fade<1){
+      if(!cell.fadeStart) cell.fadeStart=performance.now();
+      cell.fade=Math.min(1, Math.max(0, (performance.now()-cell.fadeStart)/700));
+      for(const m of cell.fadeMats){
+        if(m.uniforms && m.uniforms.uFade) m.uniforms.uFade.value=cell.fade;
+        else m.opacity=cell.fade;
+      }
+    }
   }
   updateCamera(dt);
   renderer.render(scene, camera);
@@ -1699,7 +2058,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, version:'1.1.0'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, get stick(){ return stick; }, version:'1.3.0'};
 </script>
 </body>
 </html>

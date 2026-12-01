@@ -83,20 +83,71 @@ it does not fall. Sticks command *speed*, not tilt (this is not acro FPV).
   you're flying. Everything else — fly-to, map, calibration, credits — lives
   behind the **⋯ Menu** button.
 
-## The world — OpenStreetMap first
+## The world — OpenStreetMap first, baked in (v1.3)
 
-- Ground: real OSM raster tiles (`tile.openstreetmap.org`), streamed around
-  the drone as it flies.
-- Buildings: real OSM footprints via Overpass, extruded to their mapped
-  height (`height` / `building:levels`), streamed in ~1 km cells.
-- Roads, parks and waterways come from OSM too. Water (e.g. the Maribyrnong)
-  gets the swell / rain-ring shader.
-- If Overpass is unreachable or rate-limited, the sim falls back to a
-  seeded procedural suburb so you can keep flying — the status line says
-  which world you are in. It never goes blank.
-- Fly anywhere: type `lat, lng` or use the presets (Braybrook, Crown
-  Melbourne, MCG, Melbourne CBD, Box Hill North).
-- Attribution: © OpenStreetMap contributors, on screen at all times.
+- **No raster map on the floor any more.** The ground is a procedural
+  textured base (grass / worn concrete noise, no image) with the map's own
+  shapes drawn on it from OpenStreetMap vectors: road ribbons in worn
+  asphalt with pale dashed centre lines and edge lines on wide roads,
+  parks and grass as grass texture, water (e.g. the Maribyrnong) with the
+  swell / rain-ring shader, building footprints as textured boxes. It
+  reads as a place from the air — roads you can follow, grass where grass
+  is, water where water is — with no blurry map photo and no baked-in
+  labels. The OSM raster is kept only for the minimap UI.
+- **Buildings are baked into the repo** as compressed binary packs
+  (`data/packs/<px>_<py>.bin`, format "DJEP": 10x10 cells per pack, each
+  cell format "DJE1": delta-encoded integer metres, 1 m resolution,
+  heights as small ints — see `tools/tile.py`, `tools/pack.py` and
+  `decodeCell()` in `index.html`). The whole metro is baked from a
+  Geofabrik Victoria extract, so the sim shows real buildings in the
+  right places with **zero Overpass access**. Baked cells load first; live
+  Overpass is tried in the background to refresh them; the seeded procedural suburb
+  is only a last resort, and the status line says which world you are
+  in (`Buildings: cached / live / procedural`).
+- **Cells are cached in IndexedDB**, so once an area has loaded it stays
+  loaded on your phone forever, even offline.
+- **No pop-in:** cells are prefetched in a 5×5 ring, nearest first and
+  biased ahead of the direction of travel, and new cells fade in over
+  ~0.7 s instead of appearing whole.
+- Buildings come from real OSM footprints, including multipolygon
+  relations (outer rings + holes) and stadiums (MCG, Marvel Stadium,
+  AAMI Park — mapped as `leisure=stadium`, not `building`). Heights are
+  `height` / `building:levels` where mapped, otherwise inferred from
+  footprint area and building type (house 6 m, apartments 9 m,
+  commercial 9–12 m, industrial 8–10 m, garage 3.5 m, stadium 25 m,
+  default 8 m) — **estimated, not surveyed**, and the credits say so.
+- Fly anywhere: type `lat, lng` or use the presets (Braybrook,
+  Maidstone, Crown Melbourne, MCG, Melbourne CBD, Box Hill North).
+- Attribution: © OpenStreetMap contributors, in the Credits panel.
+
+### Rebuilding the baked cells
+
+```bash
+# on a machine with osmium-tool and the Geofabrik Victoria extract:
+osmium tags-filter victoria-latest.osm.pbf w/building w/highway \
+  w/natural=water w/waterway w/leisure=park,stadium,sports_centre \
+  w/landuse=grass,meadow,forest,recreation_ground,residential,commercial,industrial,retail \
+  r/building r/natural=water r/waterway r/leisure=park,stadium,sports_centre \
+  r/landuse=grass,meadow,forest,recreation_ground,residential,commercial,industrial,retail \
+  -o filtered.osm.pbf
+osmium export -i sparse_file_array,index.dat -f geojsonseq filtered.osm.pbf -o victoria.geojsonseq
+python3 tools/tile.py --in victoria.geojsonseq --bbox 144.3,-38.6,145.7,-37.4 --out data/cells
+python3 tools/pack.py --in data/cells --out data/packs  # 10x10-cell packs
+```
+`osmium export` needs a disk-backed node index (`sparse_file_array`) on
+small machines — the in-memory index OOMs under 1 GB RAM. The tiler
+prints per-cell sizes. Baked 1 Dec 2026 from Geofabrik Victoria
+(victoria-261129): whole metro bbox 144.3,−38.6 to 145.7,−37.4 =
+**11,937 cells, 24.74 MiB** (1,710,181 buildings), packed into **161
+pack files, 24.84 MiB** (`tools/pack.py`, 10x10 cells per pack, 107.7 KiB
+index overhead; largest pack 1.3 MB), shipped as **base64 text
+(`data/packs/*.b64`, 33.13 MiB)** because the GitHub push connector only
+carries UTF-8 — the app decodes them back to binary on fetch. Two slimming filters
+are baked in: outlines simplified with Douglas-Peucker at 1.5 m
+tolerance, and buildings under 25 m² dropped (77,587 of them). Without
+either filter the same bake was 33.45 MiB / 1,786,632 buildings; the
+drop alone saved 0.51 MiB, simplification saved 8.20 MiB. Largest cell
+is a CBD cell at 48,677 B (2,431 buildings).
 
 ## Texturing — the shaders from the FPS chat
 

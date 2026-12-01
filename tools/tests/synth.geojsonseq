@@ -1,0 +1,8 @@
+{"type": "Feature", "geometry": {"type": "MultiPolygon", "coordinates": [[[[144.855, -37.785], [144.8552, -37.785], [144.8552, -37.7851], [144.855, -37.7851], [144.855, -37.785]]]]}, "properties": {"building": "house"}}
+{"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[144.856, -37.786], [144.8563, -37.786], [144.8563, -37.7862], [144.856, -37.7862], [144.856, -37.786]]}, "properties": {"building": "yes", "height": "12"}}
+{"type": "Feature", "geometry": {"type": "MultiPolygon", "coordinates": [[[[144.856, -37.786], [144.8563, -37.786], [144.8563, -37.7862], [144.856, -37.7862], [144.856, -37.786]]]]}, "properties": {"building": "yes", "height": "12"}}
+{"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[144.85, -37.7855], [144.86, -37.7855]]}, "properties": {"highway": "residential"}}
+{"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[144.852, -37.789], [144.852, -37.78]]}, "properties": {"waterway": "river"}}
+{"type": "Feature", "geometry": {"type": "MultiPolygon", "coordinates": [[[[144.857, -37.787], [144.858, -37.787], [144.858, -37.788], [144.857, -37.788], [144.857, -37.787]]]]}, "properties": {"leisure": "park"}}
+{"type": "Feature", "geometry": {"type": "MultiPolygon", "coordinates": [[[[144.851, -37.781], [144.859, -37.781], [144.859, -37.789], [144.851, -37.789], [144.851, -37.781]]]]}, "properties": {"landuse": "residential"}}
+{"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[144.854, -37.783], [144.8545, -37.783], [144.8545, -37.7835], [144.854, -37.7835], [144.854, -37.783]]}, "properties": {"leisure": "stadium"}}
