@@ -30,7 +30,7 @@ const browser = await chromium.launch({ executablePath: SHELL, args: ['--enable-
 // ---------- desktop: boot + baked Braybrook + regressions ----------
 {
   const { page, ctx, errors } = await newPage(browser, false);
-  check('boot: __dje v1.4.8', await page.evaluate(() => window.__dje && window.__dje.version === '1.4.8'));
+  check('boot: __dje v1.4.9', await page.evaluate(() => window.__dje && window.__dje.version === '1.4.9'));
   await page.click('#btnStartFree');
   await page.waitForTimeout(3000);
   const st1 = await page.evaluate(() => ({ cells: [...window.__dje.cells.keys()], stats: window.__dje.worldStats, status: document.getElementById('status')?.textContent }));
@@ -43,24 +43,24 @@ const browser = await chromium.launch({ executablePath: SHELL, args: ['--enable-
   await page.waitForTimeout(2500);
   let d = await page.evaluate(() => ({ state: window.__dje.drone.state, y: window.__dje.drone.y }));
   check('takeoff via Space', d.state === 'flying' && d.y > 1, d);
-  // Yaw: hold ArrowRight and confirm the heading swings right. (Wall-clock
+  // Yaw: hold D and confirm the heading swings right. (Wall-clock
   // yaw is slow in headless swiftshader because the sim's dt is clamped to
   // 0.05 s per frame — the rate is a physics constant, the input path and
   // direction are what's under test here.)
   const h0 = await page.evaluate(() => window.__dje.drone.heading);
-  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('KeyD');
   await page.waitForTimeout(5000);
-  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('KeyD');
   const h1 = await page.evaluate(() => window.__dje.drone.heading);
   check('yaw right swings heading right', h1 > h0 + 0.3, { h0, h1 });
   // Nose-relative flight: set heading exactly E and fly forward — the drone
   // must go +x (this is the v1.2 regression, tested at an exact heading).
   await page.evaluate(() => { const dr = window.__dje.drone; dr.heading = Math.PI / 2; dr.x = 0; dr.z = 0; });
   const p0 = await page.evaluate(() => ({ x: window.__dje.drone.x, z: window.__dje.drone.z }));
-  await page.keyboard.down('KeyW');
+  await page.keyboard.down('ArrowUp');
   let p = p0;
   for (let i = 0; i < 40 && Math.hypot(p.x - p0.x, p.z - p0.z) < 3; i++) { await page.waitForTimeout(500); p = await page.evaluate(() => ({ x: window.__dje.drone.x, z: window.__dje.drone.z })); }
-  await page.keyboard.up('KeyW');
+  await page.keyboard.up('ArrowUp');
   check('forward at heading 090 flies east (+x)', p.x - p0.x > 3 && Math.abs(p.z - p0.z) < 1.5, { from: p0, to: p });
   await page.keyboard.press('Space');
   let d2 = await page.evaluate(() => ({ state: window.__dje.drone.state, y: window.__dje.drone.y }));

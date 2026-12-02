@@ -446,6 +446,17 @@ on satellite lawn. Still needs the user's real iPhone: the flash does
 not reproduce in the headless shell (SwiftShader), so only his phone can
 confirm it is gone.
 
+### Keyboard swap — v1.4.9 (2 Dec 2026)
+
+WASD and the arrow keys were the wrong way round against a flight
+controller: WASD (left side of the keyboard) drove the right stick
+(pitch/roll) and the arrows (right side) drove the left stick
+(throttle/yaw). Swapped, so the same functions sit on the same sides
+as a Mode 2 controller — and as the on-screen touch sticks. Now:
+W/S climb/descend, A/D yaw, ↑/↓ forward/back, ←/→ strafe. The
+Controls list in the app says so too, and the harness yaw/forward/
+climb keys were swapped to match.
+
 ### Satellite ground disabled — v1.4.8 (2 Dec 2026)
 
 It didn't work. The user's test of v1.4.7 (2 Dec, 16:03) was plain:

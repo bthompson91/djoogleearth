@@ -43,7 +43,7 @@ page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message.split('\n')[0]))
 page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push('CONSOLE: ' + m.text().slice(0, 200)); });
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForSelector('#startCard .card', { timeout: 30000 });
-check('version is 1.4.8', await page.evaluate(() => window.__dje.version) === '1.4.8');
+check('version is 1.4.9', await page.evaluate(() => window.__dje.version) === '1.4.9');
 await page.click('#btnStartFree');
 await page.waitForTimeout(1000);
 
@@ -148,9 +148,9 @@ await page.waitForTimeout(300); // still descending, not yet down
 await page.evaluate(() => { window.__dje.recenter(-37.813511, 144.96291, 'CBD'); }); // fly-to mid-landing
 await waitForCells(page);
 await page.keyboard.press('Space'); // take off again
-await page.keyboard.down('ArrowUp'); // climb
+await page.keyboard.down('KeyW'); // climb
 await page.waitForTimeout(4000);
-await page.keyboard.up('ArrowUp');
+await page.keyboard.up('KeyW');
 const stale = await page.evaluate(() => ({ state: window.__dje.drone.state, y: +window.__dje.drone.y.toFixed(2), crashes: window.__dje.drone.crashes }));
 check('stale autoLand: takeoff after interrupted landing climbs, no crash', stale.state === 'flying' && stale.y > 2.0, stale);
 await landIfFlying(page);
@@ -226,14 +226,14 @@ if (approach) {
     const cellsAtTakeoff = await pg.evaluate(() => window.__dje.cells.size);
     const crashes0 = await pg.evaluate(() => window.__dje.drone.crashes);
     await pg.keyboard.press('Space');
-    await pg.keyboard.down('ArrowUp'); // climb while the cells stream in
+    await pg.keyboard.down('KeyW'); // climb while the cells stream in
     let last = null;
     for (let i = 0; i < 60; i++) {
       await pg.waitForTimeout(200);
       last = await pg.evaluate(() => ({ state: window.__dje.drone.state, y: +window.__dje.drone.y.toFixed(1), crashes: window.__dje.drone.crashes, cells: window.__dje.cells.size }));
       if (last.state === 'crashed') break;
     }
-    await pg.keyboard.up('ArrowUp');
+    await pg.keyboard.up('KeyW');
     check(`delayed packs ${name}: takeoff while cells stream in, 0 crashes`, last.state === 'flying' && last.crashes === crashes0, { ...last, cellsAtTakeoff });
     await landIfFlying(pg);
   }

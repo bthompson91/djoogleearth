@@ -257,7 +257,7 @@
     <div id="startControls" class="hidden" style="margin-top:10px">
       <ul>
         <li><b>Gamepad:</b> plug in a controller / RadioMaster T8 Lite by USB, press any button. A = take-off / land, Y = return home, LB/RB = Cine / Normal / Sport, Back = centre throttle.</li>
-        <li><b>Keyboard:</b> W/S forward/back, A/D strafe, ↑/↓ climb/descend, ←/→ yaw, Space take-off/land, R return home, Shift Sport, C Cine, V camera, F fly-to, I/K gimbal.</li>
+        <li><b>Keyboard:</b> W/S climb/descend, A/D yaw, ↑/↓ forward/back, ←/→ strafe, Space take-off/land, R return home, Shift Sport, C Cine, V camera, F fly-to, I/K gimbal.</li>
         <li><b>Phone:</b> touch sticks appear automatically. Big TAKE OFF button, or push the left stick fully up. Menu (⋯) holds fly-to, map, calibration and credits.</li>
       </ul>
     </div>
@@ -2252,14 +2252,14 @@ function pollInput(){
   let climb=0, yaw=0, fwd=0, strafe=0;
   if(gp){ climb+=gp.climb; yaw+=gp.yaw; fwd+=gp.fwd; strafe+=gp.strafe; }
   // keyboard
-  if(keys['KeyW']) fwd+=1;
-  if(keys['KeyS']) fwd-=1;
-  if(keys['KeyA']) strafe-=1;
-  if(keys['KeyD']) strafe+=1;
-  if(keys['ArrowUp']) climb+=1;
-  if(keys['ArrowDown']) climb-=1;
-  if(keys['ArrowLeft']) yaw-=1;
-  if(keys['ArrowRight']) yaw+=1;
+  if(keys['KeyW']) climb+=1;
+  if(keys['KeyS']) climb-=1;
+  if(keys['KeyA']) yaw-=1;
+  if(keys['KeyD']) yaw+=1;
+  if(keys['ArrowUp']) fwd+=1;
+  if(keys['ArrowDown']) fwd-=1;
+  if(keys['ArrowLeft']) strafe-=1;
+  if(keys['ArrowRight']) strafe+=1;
   // touch
   if(touchState.left.active){ climb += -touchState.left.y; yaw += touchState.left.x; }
   if(touchState.right.active){ fwd += -touchState.right.y; strafe += touchState.right.x; }
@@ -2588,7 +2588,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, get satPlaneY(){ return satMesh.position.y; }, version:'1.4.8'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, get satPlaneY(){ return satMesh.position.y; }, version:'1.4.9'};
 </script>
 </body>
 </html>
