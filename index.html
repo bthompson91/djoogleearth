@@ -285,7 +285,6 @@
   <div class="card">
     <h1>Credits</h1>
     <p>Map data: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, under the Open Database License. Buildings, roads, parks and water are baked into the app from OpenStreetMap data, so it works offline — no live map connection needed where you fly. Building heights are estimated where OpenStreetMap has no height or floor count.</p>
-    <p>Satellite imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community — <a href="https://www.esri.com/en-us/arcgis/products/arcgis-online" target="_blank" rel="noopener">Esri World Imagery</a>. It streams in where the network reaches it; where it doesn't, the app falls back to the built-in procedural ground, so flying never depends on it.</p>
     <p>Water &amp; ground textures: adapted from gokayfem/glsl-studies and jeantimex/threejs-water (MIT) — see CREDITS.md.</p>
     <p>This sim exists because a crash meant a front-arm replacement — learn the limits here first.</p>
     <div class="row" style="display:flex;gap:8px;margin-top:12px"><button id="btnCreditsClose" class="primary">Close</button></div>
@@ -549,7 +548,15 @@ scene.add(groundMesh);
    loaded count never toggle — so the flip was the texture re-upload churn
    on iOS: the canvas/texture was being rebuilt on nearly every rendered
    frame. Batching the redraw onto the tick leaves the texture untouched
-   between uploads, so once imagery is rendered it stays rendered. ---- */
+   between uploads, so once imagery is rendered it stays rendered.
+   (v1.4.8) DISABLED by the user, 2 Dec 2026: the ground still flickered
+   after v1.4.7, on his PC as well as his phone, so the satellite is
+   unreliable and OFF. SAT_ENABLED=false gates the whole path — no tile
+   fetches, no plane, no IndexedDB cache open — and the ground is the
+   v1.4.3 procedural vector ground again. All the code below is kept,
+   dormant behind the flag, so it can be revived if he asks; nothing is
+   deleted. ---- */
+const SAT_ENABLED = false; // v1.4.8 kill-switch: satellite ground OFF (user request — it flickered on phone AND PC). Set true to revive.
 const SAT_Z = 17, SAT_N = 8, SAT_PX = 256;
 const SAT_URL = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 const satCanvas = document.createElement('canvas');
@@ -602,6 +609,7 @@ let satActive = false, satLoadedInRegion = 0, satRegion = null, satCanvasDirty =
 const SAT_IDB_NAME = 'dje-sat', SAT_IDB_STORE = 'tiles';
 let satIdb = null;
 const satIdbReady = new Promise(res => {
+  if (!SAT_ENABLED) return res(null); // v1.4.8: satellite off — never open the tile cache
   if (!('indexedDB' in window)) return res(null);
   const rq = indexedDB.open(SAT_IDB_NAME, 1);
   rq.onupgradeneeded = () => { rq.result.createObjectStore(SAT_IDB_STORE); };
@@ -675,6 +683,7 @@ function satRefreshActive(){
   satSetActive(loaded > 0);
 }
 async function satLoadTile(key, x, y){
+  if (!SAT_ENABLED) return; // v1.4.8: satellite off — no tile fetch, ever
   if (satMem.has(key) || satInflight.has(key)) return;
   const failedAt = satFailed.get(key);
   if (failedAt && performance.now() - failedAt < 60000) return;
@@ -720,6 +729,7 @@ async function satLoadTile(key, x, y){
   }
 }
 function updateSatellite(){
+  if (!SAT_ENABLED) return; // v1.4.8: satellite off — the whole path is inert
   const ll = localToLL(drone.x, drone.z);
   const t = satTileFromLL(ll.lat, ll.lon);
   const x0 = t.x - 3, y0 = t.y - 3; // drone's tile is 4th of 8
@@ -2578,7 +2588,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, get satPlaneY(){ return satMesh.position.y; }, version:'1.4.7'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, get satPlaneY(){ return satMesh.position.y; }, version:'1.4.8'};
 </script>
 </body>
 </html>

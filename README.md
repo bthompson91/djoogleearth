@@ -446,6 +446,30 @@ on satellite lawn. Still needs the user's real iPhone: the flash does
 not reproduce in the headless shell (SwiftShader), so only his phone can
 confirm it is gone.
 
+### Satellite ground disabled — v1.4.8 (2 Dec 2026)
+
+It didn't work. The user's test of v1.4.7 (2 Dec, 16:03) was plain:
+"it still flickers, even on pc" — so the flicker is not iOS-specific,
+and three satellite fixes in a row (v1.4.5 per-shape hiding, v1.4.6
+batched redraw, v1.4.7 plane above the grass) did not kill it. His
+call: "turn off the satellite stuff, it's unreliable."
+
+So the satellite ground is OFF in v1.4.8. A single kill-switch,
+`SAT_ENABLED = false`, gates the whole path: `updateSatellite()` returns
+immediately (it is the only entry point, called from the 700 ms tick),
+`satLoadTile()` refuses to fetch, and the `dje-sat` IndexedDB cache is
+never opened — zero requests to the Esri tile server, the plane never
+visible. The ground is the v1.4.3 procedural vector ground again
+(park/urban/road shapes + base plane + water + labels + buildings), and
+the park/urban shapes are always visible — there is no hiding code left
+(v1.4.7 removed it). The Esri credit is out of the Credits panel. All
+the satellite code stays in `index.html`, dormant behind the flag, so it
+can be revived later if he asks; nothing is deleted.
+
+If the flicker persists with the satellite off, the procedural ground
+itself flickers and the next step is a desktop-browser repro — that is a
+separate investigation, not this change.
+
 ## Texturing — the shaders from the FPS chat
 
 Water and ground/building texturing reuses the shaders from Undertow:
