@@ -283,10 +283,14 @@ offline once cached. Fetches run at most 6 in flight, centre-first, with
 an 8 s timeout; a failed tile is not retried for 60 s.
 
 While a tile in the region is loaded, the satellite plane shows it (the
-canvas is transparent where tiles are missing). A flat park/urban vector
-shape hides only where imagery is actually rendered under it: every z17
-tile overlapped by that shape's bounding box (within the current region)
-must be loaded (`satShapeCovered`). Roads, centre/edge lines, buildings,
+canvas is transparent where tiles are missing). Layering (v1.4.7, bottom
+to top): base ground y=0, urban shapes y=0.06, park/grass shapes y=0.12,
+satellite plane y=0.13, road ribbons y=0.15, water y=0.35. The plane sits
+above the grass, so where a tile is loaded its opaque imagery covers the
+shapes by depth (the material depthFunc is LessEqualDepth, so the plane
+wins ties against the shapes below it), and where no tile is loaded the
+plane is transparent and the shapes show through as the fallback — no
+park/urban shape is ever hidden. Roads, centre/edge lines, buildings,
 water and street labels stay on top (the dark road ribbons line up with
 the roads in the imagery — checked visually at Braybrook, ALT 28 m and
 110 m). The canvas edges fade to transparent over an 8% band so the
@@ -390,6 +394,57 @@ once (the single legitimate procedural → satellite transition) and that
 canvas redraws are far fewer than tiles. Still needs the user's real
 iPhone: the flip does not reproduce in the headless shell (SwiftShader),
 so only his phone can confirm it is gone.
+
+### Single-frame green flash — fixed in v1.4.7 (2 Dec 2026)
+
+The user's phone test of v1.4.6 (video 5, 7.3 s, hovering at Crown,
+ALT 17.6–18.2 m, HDG 266–273°) showed the centre promenade rock steady
+(the whole-ground flip from video 4 was gone there) but a strip of the
+nearest ground at the bottom-left corner flashed BRIGHT GREEN for single
+frames — 0.83 s, 5.10 s, 5.47 s, 5.70 s, 5.87 s, 6.30 s, 6.57 s, each
+lasting 1–3 frames (0.03–0.10 s), 0.17–0.43 s apart, tan in between.
+(Measured at full 30 fps — 2 fps sampling aliased this away entirely,
+the same mistake as video 4.)
+
+**Root cause:** the z-order was inverted. The satellite plane sat at
+y=0.05, BELOW the urban shapes (y=0.06) and the park/grass shapes
+(y=0.12). The grass is opaque and the plane is transparent with
+depthWrite:false, so wherever a park shape existed it covered the
+imagery completely — and the per-shape hiding (`satApplyCellVisibility`,
+v1.4.5) was the only thing letting the imagery show. Any frame the
+hiding wasn't applied, the nearest grass flashed bright green over the
+imagery. The flash timing (0.17–0.43 s apart, irregular) rules out the
+700 ms tick and the region flip, and the JS visibility state is
+monotonic — so the trigger is render-level, but the hiding flag being
+load-bearing is what made any such frame visible as green.
+
+**Fix (v1.4.7):** the satellite plane now sits ABOVE the grass
+(y=0.13, just above park y=0.12, still below the road ribbons at y=0.15),
+so where a tile is loaded its opaque imagery covers the grass by depth
+and where no tile is loaded the plane is transparent and the grass shows
+through as the fallback. The per-shape hiding is removed entirely
+(`satApplyCellVisibility`, `satShapeCovered`, `satTileRangeForMesh` all
+deleted) — there is no visibility toggle left to flip. The depth
+separation is sound: the plane material's depthFunc is LessEqualDepth
+(verified against the vendored Three.js), so the plane wins ties against
+the shapes below it, while the roads (y=0.15) and water (y=0.35) above it
+still win the depth test and stay crisp overlays. Depth precision at
+18 m hover is ~0.24 mm at 20 m, ~6 mm at 100 m, so the 1 cm plane/grass
+separation holds where it matters; at extreme distances (>~180 m) the
+plane may tie with the roads, but there the ribbons are sub-pixel and the
+imagery shows the same roads. The v14 harness (section 12) hovers at the
+Crown preset with tiles streaming and samples the bottom-left nearest
+ground at full frame rate, asserting no single-frame green flash once
+satellite has shown, plus the structural checks (plane above grass, no
+shape ever hidden). The check detects a flash as a TRANSIENT mean-colour
+change (> 20 in any channel, then a revert — at most one change per patch
+is allowed, the procedural-to-satellite appearance), not by colour: the
+satellite imagery under the bottom patches at Crown is lawn, green like
+the procedural grass, differing only in texture (flat sd 3.3–4.4 vs
+textured sd 9–18), so a "green after satellite" test would false-positive
+on satellite lawn. Still needs the user's real iPhone: the flash does
+not reproduce in the headless shell (SwiftShader), so only his phone can
+confirm it is gone.
 
 ## Texturing — the shaders from the FPS chat
 

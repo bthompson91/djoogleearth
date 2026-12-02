@@ -30,7 +30,7 @@ const browser = await chromium.launch({ executablePath: SHELL, args: ['--enable-
 // ---------- desktop: boot + baked Braybrook + regressions ----------
 {
   const { page, ctx, errors } = await newPage(browser, false);
-  check('boot: __dje v1.4.6', await page.evaluate(() => window.__dje && window.__dje.version === '1.4.6'));
+  check('boot: __dje v1.4.7', await page.evaluate(() => window.__dje && window.__dje.version === '1.4.7'));
   await page.click('#btnStartFree');
   await page.waitForTimeout(3000);
   const st1 = await page.evaluate(() => ({ cells: [...window.__dje.cells.keys()], stats: window.__dje.worldStats, status: document.getElementById('status')?.textContent }));

@@ -1,10 +1,11 @@
-// djoogleearth v1.4.6 harness — preset spawns, spawn guard, street labels,
+// djoogleearth v1.4.7 harness — preset spawns, spawn guard, street labels,
 // delayed-pack takeoffs (v1.4 live defect), deliberate building crash
 // (real crashes must still fire), stale autoLand takeoff, v1.4.3 ground
 // no-fade (grass flicker fix), v1.4.4 satellite ground + fallback,
 // v1.4.5 per-shape satellite hiding (no green/tan flip on a failing net),
 // v1.4.6 batched satellite redraw (no rapid satellite/procedural alternation
-// while tiles stream).
+// while tiles stream), v1.4.7 satellite plane above the grass, no shape
+// hiding (no single-frame green flash at Crown).
 // Run: node tools/tests/v14-harness.mjs
 //   (static server on 8901 must be running for the default local URL)
 // Live: DJE_URL=https://bthompson91.github.io/djoogleearth/ \
@@ -44,7 +45,7 @@ page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message.split('\n')[0]))
 page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push('CONSOLE: ' + m.text().slice(0, 200)); });
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForSelector('#startCard .card', { timeout: 30000 });
-check('version is 1.4.6', await page.evaluate(() => window.__dje.version) === '1.4.6');
+check('version is 1.4.7', await page.evaluate(() => window.__dje.version) === '1.4.7');
 await page.click('#btnStartFree');
 await page.waitForTimeout(1000);
 
@@ -449,7 +450,7 @@ if (approach) {
 
 async function satState(pg) {
   return pg.evaluate(() => {
-    let park = 0, parkHidden = 0, urban = 0, urbanHidden = 0, road = 0, roadHidden = 0, badHidden = 0, badVisible = 0;
+    let park = 0, parkHidden = 0, urban = 0, urbanHidden = 0, road = 0, roadHidden = 0;
     window.__dje.scene.traverse(o => {
       const m = o.material;
       if (!m || !m.color) return;
@@ -457,16 +458,13 @@ async function satState(pg) {
       if (hex === 0x4d7a35) { park++; if (!o.visible) parkHidden++; }
       else if (hex === 0x8a8578) { urban++; if (!o.visible) urbanHidden++; }
       else if (hex === 0x3c3f44) { road++; if (!o.visible) roadHidden++; }
-      // v1.4.5 invariant: a park/urban shape is hidden iff imagery is
-      // actually rendered under it (satCovered). Anything else is the
-      // green/tan flip.
-      if (hex === 0x4d7a35 || hex === 0x8a8578) {
-        const covered = window.__dje.satCovered(o);
-        if (!o.visible && !covered) badHidden++;
-        if (o.visible && covered) badVisible++;
-      }
     });
-    return { active: window.__dje.satActive, loaded: window.__dje.satLoaded, planeVisible: window.__dje.satMesh.visible, park, parkHidden, urban, urbanHidden, road, roadHidden, badHidden, badVisible };
+    // v1.4.7 invariant: no park/urban shape is EVER hidden — the satellite
+    // plane sits above the grass (y=0.13 vs 0.12) so its imagery covers the
+    // shapes by depth where a tile is loaded, and the shapes show through
+    // the transparent plane where no tile is loaded. Any hidden shape is
+    // the old per-shape hiding leaking back in.
+    return { active: window.__dje.satActive, loaded: window.__dje.satLoaded, planeVisible: window.__dje.satMesh.visible, planeY: window.__dje.satPlaneY, park, parkHidden, urban, urbanHidden, road, roadHidden };
   });
 }
 
@@ -479,9 +477,9 @@ const SAT_DIR = '/tmp/dje-sat-tiles'; // shared by sections 9 and 10
 // whole fetch -> Blob -> ImageBitmap -> canvas -> texture -> plane path
 // with genuine imagery; the raw TLS connection to Esri is verified by curl
 // (200, real 256x256 JPEG). On the user's phone the fetch goes direct.
-// 9a. tiles load: satellite active, plane visible, park/urban hidden
-//   where imagery is (v1.4.5: per-shape, not all of them — meshes outside
-//   the loaded region stay visible), roads stay.
+// 9a. tiles load: satellite active, plane visible, NO park/urban shape
+//   hidden (v1.4.7: the plane sits above the grass and covers the shapes
+//   by depth where a tile is loaded — nothing is hidden, ever), roads stay.
 // 9b. tiles blocked: satellite inactive, plane hidden, park/urban visible, no errors.
 {
   async function ensureSatTiles() {
@@ -528,8 +526,8 @@ const SAT_DIR = '/tmp/dje-sat-tiles'; // shared by sections 9 and 10
       await pg.waitForTimeout(2000);
     }
     check('v1.4.4 satellite loads: active, plane visible, >=10 tiles', s.active && s.planeVisible && s.loaded >= 10, s);
-    check('v1.4.5 satellite on: some park/urban hidden where imagery is, roads visible', s.park > 0 && s.parkHidden > 0 && s.urban > 0 && s.urbanHidden > 0 && s.road > 0 && s.roadHidden === 0, s);
-    check('v1.4.5 hidden <=> covered: no shape hidden without imagery under it', s.badHidden === 0 && s.badVisible === 0, s);
+    check('v1.4.7 satellite on: NO shape hidden (plane covers by depth), roads visible', s.park > 0 && s.parkHidden === 0 && s.urban > 0 && s.urbanHidden === 0 && s.road > 0 && s.roadHidden === 0, s);
+    check('v1.4.7 satellite plane above the grass (0.12 < y < 0.15)', s.planeY > 0.12 && s.planeY < 0.15, s);
     await pg.screenshot({ path: '/tmp/dje-v14/sat-28m.png', timeout: 120000 });
     await ctx4.close();
   }
@@ -556,17 +554,18 @@ const SAT_DIR = '/tmp/dje-sat-tiles'; // shared by sections 9 and 10
   }
 }
 
-// ---------- 10. v1.4.5: no green/tan flip on an intermittent network ----------
+// ---------- 10. v1.4.7: no shape hidden on an intermittent network ----------
 // v1.4.4 hid ALL park/urban shapes whenever any fetch was in flight (once
 // any tile had ever loaded), so on a network that only intermittently
 // reaches Esri the whole ground flipped green (shapes) <-> tan (hidden,
 // no imagery) every few seconds — the user's video 3 (53 s, two flips
-// while hovering). v1.4.5 hides a shape only where imagery is actually
-// rendered under it (satShapeCovered), so in-flight/failed fetches can
-// never hide anything and the state can only change when a tile arrives.
-// 10a. one tile served, the rest slow-failing: visibility must not toggle
-//   over several seconds, hidden <=> covered must hold in every sample,
-//   and one tile must not hide the whole ground.
+// while hovering). v1.4.5 hid a shape only where imagery was actually
+// rendered under it; v1.4.7 removes the hiding entirely (the plane sits
+// above the grass and covers the shapes by depth). The invariant now is
+// simpler and stronger: NO park/urban shape is EVER hidden, whatever the
+// network does.
+// 10a. one tile served, the rest slow-failing: no shape hidden in any
+//   sample, state stable, plane above grass.
 // 10b. zero tiles served: shapes stay visible and the state is stable.
 {
   // 10a. intermittent: the first tile loads, every other fetch hangs ~1.2 s
@@ -603,9 +602,8 @@ const SAT_DIR = '/tmp/dje-sat-tiles'; // shared by sections 9 and 10
     const samples = [first];
     for (let i = 0; i < 3; i++) { await pg.waitForTimeout(2000); samples.push(await satState(pg)); }
     const stable = samples.every(s => s.parkHidden === samples[0].parkHidden && s.urbanHidden === samples[0].urbanHidden && s.active === samples[0].active && s.loaded === samples[0].loaded);
-    check('v1.4.5 intermittent fetch: park/urban visibility does not toggle', samples[0].loaded >= 1 && stable, samples.map(s => [s.loaded, s.parkHidden, s.urbanHidden, s.active]));
-    check('v1.4.5 intermittent fetch: hidden <=> covered in every sample', samples.every(s => s.badHidden === 0 && s.badVisible === 0), samples.map(s => [s.badHidden, s.badVisible]));
-    check('v1.4.5 intermittent fetch: one tile does not hide the whole ground', samples[0].parkHidden < samples[0].park && samples[0].urbanHidden < samples[0].urban, { parkHidden: samples[0].parkHidden, park: samples[0].park, urbanHidden: samples[0].urbanHidden, urban: samples[0].urban });
+    check('v1.4.7 intermittent fetch: no shape ever hidden, state stable', samples[0].loaded >= 1 && stable && samples.every(s => s.parkHidden === 0 && s.urbanHidden === 0), samples.map(s => [s.loaded, s.parkHidden, s.urbanHidden, s.active]));
+    check('v1.4.7 intermittent fetch: plane above grass in every sample', samples.every(s => s.planeY > 0.12 && s.planeY < 0.15), samples.map(s => s.planeY));
     await ctx6.close();
   }
   // 10b. zero tiles: shapes stay visible, state stable over 6 s.
@@ -735,7 +733,169 @@ const SAT_DIR = '/tmp/dje-sat-tiles'; // shared by sections 9 and 10
   check('v1.4.6 streaming hover: canvas redraws batched, far fewer than tiles', last.loaded >= 20 && last.redraws < last.loaded * 0.6, { loaded: last.loaded, redraws: last.redraws, texVer: last.texVer });
 }
 
+// ---------- 12. v1.4.7: no single-frame green flash at Crown ----------
+// Video 5 (user's phone, v1.4.6): hovering at Crown, ALT ~18 m, HDG ~270°,
+// the centre promenade was rock steady but a strip of the nearest ground
+// at the bottom-left flashed BRIGHT GREEN for single frames (0.83 s,
+// 5.10 s, 5.47 s, 5.70 s, 5.87 s, 6.30 s, 6.57 s, each 1-3 frames,
+// 0.17-0.43 s apart), tan in between. Root cause: the z-order was
+// inverted — the satellite plane (y=0.05) sat BELOW the grass (y=0.12),
+// so the grass covered the imagery wherever a park shape existed and the
+// per-shape hiding was the only thing letting it show. v1.4.7 puts the
+// plane above the grass (y=0.13) and removes the hiding entirely, so the
+// imagery wins by depth and there is no visibility toggle left to flip.
+// This check hovers at the Crown preset with tiles streaming and samples
+// the bottom nearest-ground patches at full frame rate (rAF, once per
+// rendered frame — headless renders ~0.5-2 fps, so a 1-frame phone flash
+// could fall between sampled frames; the structural checks — plane above
+// grass, no shape ever hidden — are what make the mechanism impossible,
+// and the pixel check guards the behaviour). It asserts that once
+// satellite imagery has shown in a patch, that patch never goes back to
+// flat green.
+{
+  const SAT_CROWN_DIR = '/tmp/dje-sat-tiles-crown';
+  async function ensureSatTilesCrown() {
+    fs.mkdirSync(SAT_CROWN_DIR, { recursive: true });
+    const missing = [];
+    for (let y = 80430; y <= 80437; y++) for (let x = 118310; x <= 118317; x++) {
+      if (!fs.existsSync(`${SAT_CROWN_DIR}/${y}_${x}.jpg`)) missing.push([y, x]);
+    }
+    for (let i = 0; i < missing.length; i += 8) {
+      await Promise.all(missing.slice(i, i + 8).map(async ([y, x]) => {
+        const resp = await fetch(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/17/${y}/${x}`);
+        if (!resp.ok) throw new Error(`sat crown tile ${y}/${x}: HTTP ${resp.status}`);
+        fs.writeFileSync(`${SAT_CROWN_DIR}/${y}_${x}.jpg`, Buffer.from(await resp.arrayBuffer()));
+      }));
+    }
+    return fs.readdirSync(SAT_CROWN_DIR).filter(f => f.endsWith('.jpg')).length;
+  }
+  const crownCached = await ensureSatTilesCrown();
+  check('v1.4.7 crown fixtures: 64 real Esri tiles available', crownCached === 64, { crownCached });
+  const ctx9 = await browser.newContext({ viewport: { width: 400, height: 250 } });
+  const pg = await ctx9.newPage();
+  pg.on('pageerror', e => errors.push('SATFLASH7 PAGEERROR: ' + e.message.split('\n')[0]));
+  await pg.route('**/server.arcgisonline.com/**', route => {
+    const m = route.request().url().match(/\/tile\/(\d+)\/(\d+)\/(\d+)/);
+    if (!m) return route.abort();
+    const [, z, y, x] = m;
+    const p = `${SAT_CROWN_DIR}/${y}_${x}.jpg`;
+    return fs.existsSync(p) ? route.fulfill({ path: p, contentType: 'image/jpeg' }) : route.abort();
+  });
+  await pg.goto(URL, { waitUntil: 'load', timeout: 60000 });
+  await pg.waitForSelector('#startCard .card', { timeout: 30000 });
+  // pre-populate IDB so Crown tiles stream rapidly (IDB hits, like the phone)
+  const crownTiles = {};
+  for (let y = 80430; y <= 80437; y++) for (let x = 118310; x <= 118317; x++) {
+    crownTiles[`17/${x}/${y}`] = fs.readFileSync(`${SAT_CROWN_DIR}/${y}_${x}.jpg`).toString('base64');
+  }
+  await pg.evaluate(async (tiles) => {
+    const db = await new Promise((res, rej) => {
+      const rq = indexedDB.open('dje-sat', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('tiles');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error);
+    });
+    const tx = db.transaction('tiles', 'readwrite');
+    for (const [k, b64] of Object.entries(tiles)) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      tx.objectStore('tiles').put(new Blob([bytes], { type: 'image/jpeg' }), k);
+    }
+    await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  }, crownTiles);
+  await pg.click('#btnStartFree');
+  await pg.waitForTimeout(500);
+  // hover at the Crown preset, like video 5: ALT ~18 m, heading west
+  await pg.evaluate(() => { window.__dje.recenter(-37.825002, 144.95777, 'Crown Melbourne'); });
+  await pg.waitForTimeout(1500);
+  await pg.evaluate(() => {
+    const d = window.__dje.drone;
+    d.state = 'flying'; d.y = 18; d.heading = 270 * Math.PI / 180; d.gimbal = 0;
+    d.vx = 0; d.vy = 0; d.vz = 0;
+  });
+  // full-rate sampler: bottom nearest-ground patches (the video 5 flash
+  // location) + a centre control patch, every rendered frame.
+  await pg.evaluate(() => {
+    window.__flashLog = [];
+    const cv = document.querySelector('#scene canvas');
+    const gl = cv.getContext('webgl2') || cv.getContext('webgl');
+    function patch(xf, yfTop, wf, hf) {
+      const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+      const w = Math.max(4, Math.round(W * wf)), h = Math.max(4, Math.round(H * hf));
+      const x = Math.round(W * xf), y = Math.round(H * (1 - yfTop - hf));
+      const buf = new Uint8Array(w * h * 4);
+      gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      let sr = 0, sg = 0, sb = 0, sum = 0, sum2 = 0; const n = w * h;
+      for (let i = 0; i < n; i++) {
+        sr += buf[i * 4]; sg += buf[i * 4 + 1]; sb += buf[i * 4 + 2];
+        const g = (buf[i * 4] + buf[i * 4 + 1] + buf[i * 4 + 2]) / 3; sum += g; sum2 += g * g;
+      }
+      const mean = sum / n;
+      return { r: +(sr / n).toFixed(1), g: +(sg / n).toFixed(1), b: +(sb / n).toFixed(1), sd: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(1) };
+    }
+    function sample() {
+      requestAnimationFrame(sample);
+      const dje = window.__dje;
+      window.__flashLog.push({
+        loaded: dje.satLoaded, planeVis: dje.satMesh.visible, planeY: dje.satPlaneY,
+        bl: patch(0.06, 0.88, 0.10, 0.08),
+        bm: patch(0.25, 0.88, 0.10, 0.08),
+        bc: patch(0.45, 0.88, 0.10, 0.08),
+        ctr: patch(0.38, 0.64, 0.05, 0.08),
+      });
+    }
+    requestAnimationFrame(sample);
+  });
+  // Adaptive wait: the full harness renders slowly (~0.3 fps) and the
+  // 700 ms satellite tick is starved, so in a fixed 45 s window only ~20
+  // of 64 tiles load and the tiles under the bottom patches may not have
+  // arrived yet (the last full run stalled at loaded=20 with the patches
+  // still flat). Poll until the imagery is actually rendering in the
+  // sampled patches (any patch sd > 8 while loaded >= 20), up to 180 s,
+  // then sample the streaming/settled state for a further 30 s. If the
+  // precondition never becomes true the check below fails on satShown.
+  let preconditionMet = false;
+  for (let waited = 0; waited < 180000 && !preconditionMet; waited += 5000) {
+    await pg.waitForTimeout(5000);
+    preconditionMet = await pg.evaluate(() => {
+      const log = window.__flashLog || [];
+      return log.some(e => e.loaded >= 20 && (e.bl.sd > 8 || e.bm.sd > 8 || e.bc.sd > 8 || e.ctr.sd > 8));
+    });
+  }
+  await pg.waitForTimeout(30000);
+  const flash = await pg.evaluate(() => window.__flashLog);
+  const st = await satState(pg);
+  await ctx9.close();
+  // A flash is a TRANSIENT colour change: the video 5 flash was tan
+  // [~105,~108,~115] -> dark green [54,72,49] -> tan, i.e. a change that
+  // reverts within 1-2 frames. The procedural->satellite appearance is a
+  // single change that persists. So per patch, count mean-colour changes
+  // > 20 (any channel) between consecutive sampled frames and allow at
+  // most one (the appearance); a flash needs >= 2. A colour classifier
+  // does NOT work here: the satellite imagery under the bottom patches at
+  // Crown is lawn, green like the procedural grass (G-R ~32), differing
+  // only in texture (sd 3.3 flat -> 9-18 textured once tiles arrive). So
+  // satellite-showing is proven by texture instead: any sampled patch
+  // reaching sd > 8 while tiles are loaded (flat procedural grass is
+  // sd 3.3-4.4). (Section 11's sd > 30 control does not transfer: it
+  // hovers at the Braybrook default spawn, not Crown.)
+  const changeOf = (a, b) => Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+  const keys = ['bl', 'bm', 'bc', 'ctr'];
+  const changes = { bl: 0, bm: 0, bc: 0, ctr: 0 };
+  let satShown = false;
+  for (let i = 0; i < flash.length; i++) {
+    if (flash[i].loaded >= 20 && keys.some(k => flash[i][k].sd > 8)) satShown = true;
+    if (i === 0) continue;
+    for (const k of keys) if (changeOf(flash[i - 1][k], flash[i][k]) > 20) changes[k]++;
+  }
+  const maxChanges = Math.max(...Object.values(changes));
+  check('v1.4.7 crown hover: no single-frame green flash once satellite shows', flash.length >= 10 && satShown && maxChanges <= 1, { samples: flash.length, preconditionMet, satShown, maxChanges, changes });
+  check('v1.4.7 crown hover: tiles streamed in, plane visible', st.loaded >= 20 && st.planeVisible, { loaded: st.loaded, planeVisible: st.planeVisible });
+  check('v1.4.7 crown hover: no shape hidden, plane above grass', (st.park > 0 || st.urban > 0) && st.parkHidden === 0 && st.urbanHidden === 0 && st.roadHidden === 0 && st.planeY > 0.12 && st.planeY < 0.15, st);
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 await browser.close();
-console.log(`\nv1.4.6 harness: ${pass} pass, ${fail} fail`);
+console.log(`\nv1.4.7 harness: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
