@@ -391,6 +391,34 @@ float noise2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
 float terrain(vec2 p){ mat2 m=mat2(1.62,1.19,-1.19,1.62);
   return .54*noise2(p)+.27*noise2(m*p+7.1)+.13*noise2(m*m*p+19.)+.06*noise2(m*m*m*p-8.3); }
 float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<4;i++){ s+=a*noise2(p); p*=2.03; a*=.5; } return s; }
+// v1.4.10: distance-attenuated noise — a pixel covering more ground than an
+// octave's wavelength must sample that octave's MEAN (0.5), not a single
+// point, or the mid ground re-rolls its pixels on any camera move
+// (procedural-fbm aliasing: a 1 cm move flipped 7% of mid pixels). fwidth()
+// gives the pixel footprint in noise-input units; each octave fades toward
+// its mean as its footprint approaches one noise cell. The unfaded mean of
+// fbm is ~0.47, so fading toward 0.5 keeps the distant colour equal to the
+// near average — no darkening, just the fine grain going quiet with range.
+float noise2AA(vec2 p){
+  float w = max(fwidth(p).x, fwidth(p).y);
+  return mix(0.5, noise2(p), 1.0 - smoothstep(0.25, 1.0, w));
+}
+float fbmAA(vec2 p){
+  float s = 0.0, a = 0.5;
+  vec2 fw = fwidth(p);
+  for(int i=0;i<4;i++){
+    float w = max(fw.x, fw.y);
+    s += a * mix(0.5, noise2(p), 1.0 - smoothstep(0.25, 1.0, w));
+    p *= 2.03; fw *= 2.03; a *= 0.5;
+  }
+  return s;
+}
+// v1.4.10: terrain with the same distance attenuation — used by the sky
+// clouds, whose pattern near the horizon is so compressed in screen space
+// that it shimmers as it drifts (see skyCol below). Defined after noise2AA
+// because GLSL needs the callee declared before the caller.
+float terrainAA(vec2 p){ mat2 m=mat2(1.62,1.19,-1.19,1.62);
+  return .54*noise2AA(p)+.27*noise2AA(m*p+7.1)+.13*noise2AA(m*m*p+19.)+.06*noise2AA(m*m*m*p-8.3); }
 float causticPat(vec2 p,float t){
   float a=sin(p.x*1.7+t*1.3)*sin(p.y*1.9-t*1.1);
   float b=sin((p.x+p.y)*2.3-t*.7)*sin((p.x-p.y)*1.9+t*.9);
@@ -402,8 +430,8 @@ vec3 skyCol(vec3 d,float t){
   float up=max(d.y,0.);
   vec3 air=mix(vec3(.81,.83,.79),vec3(.31,.51,.67),smoothstep(0.,.68,up));
   vec2 cloud=d.xz/max(.073,up+.068);
-  float deck=terrain(cloud*vec2(.59,1.6)+vec2(.016*t,4.));
-  float feather=terrain(cloud*vec2(1.9,3.1)-3.);
+  float deck=terrainAA(cloud*vec2(.59,1.6)+vec2(.016*t,4.));
+  float feather=terrainAA(cloud*vec2(1.9,3.1)-3.);
   float cover=smoothstep(.36,.64,.83*deck+.17*feather)*smoothstep(.005,.15,up);
   float sunlight=pow(max(0.,dot(d,SUN_DIR)),12.);
   vec3 cloudColor=mix(vec3(.62,.68,.69),vec3(.96,.91,.76),.36+.57*sunlight);
@@ -468,27 +496,27 @@ function textured(mat, kind){
     sh.fragmentShader = ('varying vec3 vWp; varying vec3 vNw;\nuniform float uTime;\n' + GLSL_NOISE + sh.fragmentShader)
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
-        float f = fbm(vWp.xz*0.08 + vWp.y*0.05);
+        float f = fbmAA(vWp.xz*0.08 + vWp.y*0.05);
         if(${kind}==0){ // building: strata bands on walls, pale roof
-          float band = sin(vWp.y*0.9 + fbm(vWp.xz*0.1)*4.);
+          float band = sin(vWp.y*0.9 + fbmAA(vWp.xz*0.1)*4.);
           diffuseColor.rgb *= 0.72 + 0.45*f;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*1.45, 0.5+0.5*band);
           if(vNw.y>0.6) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62,0.60,0.58), 0.45);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35,0.42,0.16), 0.25*smoothstep(.6,.9,fbm(vWp.xz*0.3)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35,0.42,0.16), 0.25*smoothstep(.6,.9,fbmAA(vWp.xz*0.3)));
         } else if(${kind}==1){ // park/grass
-          diffuseColor.rgb *= 0.75 + 0.5*fbm(vWp.xz*0.35);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24,0.38,0.14), 0.4*smoothstep(.5,.8,fbm(vWp.xz*0.12+7.)));
+          diffuseColor.rgb *= 0.75 + 0.5*fbmAA(vWp.xz*0.35);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24,0.38,0.14), 0.4*smoothstep(.5,.8,fbmAA(vWp.xz*0.12+7.)));
         } else if(${kind}==2){ // road: worn asphalt
-          diffuseColor.rgb *= 0.85 + 0.3*noise2(vWp.xz*2.0);
+          diffuseColor.rgb *= 0.85 + 0.3*noise2AA(vWp.xz*2.0);
         } else if(${kind}==3){ // ground: grass/dirt mosaic, no map photo
-          float g = fbm(vWp.xz*0.02);
-          float p = fbm(vWp.xz*0.35);
+          float g = fbmAA(vWp.xz*0.02);
+          float p = fbmAA(vWp.xz*0.35);
           diffuseColor.rgb *= 0.7 + 0.6*p;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.45,0.38,0.22), 0.35*smoothstep(.55,.85,g));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30,0.42,0.18), 0.3*smoothstep(.5,.8,fbm(vWp.xz*0.12+3.)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30,0.42,0.18), 0.3*smoothstep(.5,.8,fbmAA(vWp.xz*0.12+3.)));
         } else if(${kind}==4){ // urban blocks: worn concrete
-          diffuseColor.rgb *= 0.85 + 0.3*noise2(vWp.xz*1.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42,0.40,0.36), 0.4*smoothstep(.5,.8,fbm(vWp.xz*0.08+11.)));
+          diffuseColor.rgb *= 0.85 + 0.3*noise2AA(vWp.xz*1.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42,0.40,0.36), 0.4*smoothstep(.5,.8,fbmAA(vWp.xz*0.08+11.)));
         }
       }`);
   };
@@ -2588,7 +2616,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, get satPlaneY(){ return satMesh.position.y; }, version:'1.4.9'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, get satPlaneY(){ return satMesh.position.y; }, version:'1.4.10'};
 </script>
 </body>
 </html>

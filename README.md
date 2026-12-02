@@ -446,6 +446,49 @@ on satellite lawn. Still needs the user's real iPhone: the flash does
 not reproduce in the headless shell (SwiftShader), so only his phone can
 confirm it is gone.
 
+### Mid-ground flicker — the fbm diagnosis was wrong; the sky was the cause — v1.4.10 (2 Dec 2026)
+
+The user tested v1.4.8 (satellite off) and it was still "flickery AF, on
+desktop", so the satellite was never the (only) cause. A diagnosis agent
+blamed procedural-fbm aliasing in the mid ground and prescribed fading
+the fine fbm octaves with fwidth() — but measuring it properly disproved
+that: swapping every textured material for a flat one leaves the shimmer
+UNCHANGED (far band 4.66% vs 4.84% changed on a 1 cm move, mid band
+0.71% vs 0.66%), and a diff image of the 1 cm move is white across the
+whole SKY while the ground stays black. The band the diagnosis used
+(rows 30-45%) is mostly sky, and the sky's clouds drift with real time
+(uTime = wall clock) — a static hover with NO camera move changes 4.4%
+of that band in 1.5 s. The "1 cm move flips 7% of mid pixels" number was
+the cloud drift between the two grabs, misattributed to the camera move.
+The ground itself is pixel-frozen when the camera is still (0% static).
+
+So v1.4.10 fixes the thing that actually moves: the sky clouds now use
+terrainAA(), the same fwidth distance attenuation as the ground — the
+cloud octaves fade toward their mean where the screen-space footprint
+approaches the pattern wavelength, which is exactly the compressed band
+near the horizon (the cloud function divides by max(.073, up+.068), so
+near the horizon the pattern is ~14x compressed). Measured at the Crown
+preset, ALT 18 m, heading west: the sky band went from 4.42% changed
+per 1.5 s static to 0% — and with sky uTime confirmed advanced by 11.78 s
+between the two grabs, so it is a real fix, not timing luck. The ground
+keeps its fwidth attenuation too (fbmAA/noise2AA in textured()): the
+fine fbm octaves ARE objectively sub-pixel at 90-260 m, so fading them
+is correct anti-aliasing even though it was not the flicker source —
+the distant ground loses fine grain and keeps its average colour. The
+sky still has clouds overhead (only the horizon band is smoothed); the
+look is preserved. Satellite stays OFF (SAT_ENABLED=false).
+
+One more correction, for the record: the "1 cm camera move flips 7% of
+mid pixels" test is not a valid flicker check at all. At the harness's
+800x500 viewport a 1 cm move flips 7.8% of mid-band pixels EVEN WITH
+FLAT MATERIALS (7.97% flat vs 7.8% textured) — it measures edge
+parallax, normal 3D behaviour that is strongly resolution-dependent
+(0.66% at 640x400), not fbm aliasing, and no ground-shader fix can make
+it pass. The fbm contributes ~0% to it at either resolution. That is
+why section 10 of the v14 harness asserts the static hover (ground
+frozen, sky free of sharp flips) and deliberately has no 1 cm move
+check.
+
 ### Keyboard swap — v1.4.9 (2 Dec 2026)
 
 WASD and the arrow keys were the wrong way round against a flight

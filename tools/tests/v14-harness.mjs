@@ -1,4 +1,4 @@
-// djoogleearth v1.4.8 harness — preset spawns, spawn guard, street labels,
+// djoogleearth v1.4.10 harness — preset spawns, spawn guard, street labels,
 // delayed-pack takeoffs (v1.4 live defect), deliberate building crash
 // (real crashes must still fire), stale autoLand takeoff, v1.4.3 ground
 // no-fade (grass flicker fix), v1.4.8 satellite OFF (no tile fetches, no
@@ -43,7 +43,7 @@ page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message.split('\n')[0]))
 page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push('CONSOLE: ' + m.text().slice(0, 200)); });
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForSelector('#startCard .card', { timeout: 30000 });
-check('version is 1.4.9', await page.evaluate(() => window.__dje.version) === '1.4.9');
+check('version is 1.4.10', await page.evaluate(() => window.__dje.version) === '1.4.10');
 await page.click('#btnStartFree');
 await page.waitForTimeout(1000);
 
@@ -546,7 +546,101 @@ async function satState(pg) {
   check('v1.4.8 satellite OFF: ground pixel-stable at Crown, full frame rate', off.length >= 5 && maxChanges === 0, { samples: off.length, maxChanges, changes });
 }
 
+// ---------- 10. v1.4.10: mid-ground fbm — fine octaves fade with distance ----------
+// CORRECTION to the v1.4.10 diagnosis (recorded here so nobody re-litigates
+// it): the diagnosis claimed a 1 cm camera move flipped 7% of "mid-ground"
+// pixels by fbm aliasing. That measurement was CONFOUNDED. The band it
+// used (rows 30-45%) is mostly SKY, and the sky's clouds drift with real
+// time (uTime = wall clock) — a static hover with NO camera move changes
+// 4.4% of that band in 1.5 s, and the diff image is white across the whole
+// sky while the ground stays black. The flat-material A/B is decisive:
+// swapping every textured material for a flat one leaves the shimmer
+// UNCHANGED (far 4.66% vs 4.84%, mid 0.71% vs 0.66%). The ground fbm is
+// NOT the flicker source, and the fwidth attenuation in textured() does
+// not move the measured numbers — it is kept as correct distant-ground
+// anti-aliasing (sub-pixel octaves are objectively undersampled), not as
+// the flicker fix. The ground itself is pixel-frozen when the camera is
+// still (0% static). What changes while hovering is the SKY (cloud drift)
+// and, secondarily, edge parallax when the camera moves. The user's
+// "flickery AF" on desktop is therefore a sky/water issue, not a ground
+// fbm issue — the next fix belongs there, not here.
+// This section therefore asserts the GROUND truthfully (per-pixel
+// readPixels, not patch means): static hover frozen, and the sky band
+// free of sharp flips. There is deliberately NO "1 cm move" check here:
+// at the harness's 800x500 viewport a 1 cm move flips 7.8% of mid-band
+// pixels EVEN WITH FLAT MATERIALS (7.97% flat vs 7.8% textured), so the
+// move test measures edge parallax — normal 3D behaviour, strongly
+// resolution-dependent (0.66% at 640x400) — not fbm aliasing, and no
+// ground-shader fix can make it pass. The fbm contributes ~0% to it at
+// either resolution.
+{
+  async function grabMid(pg) {
+    const b64 = await pg.evaluate(() => new Promise(res => {
+      requestAnimationFrame(() => {
+        const cv = document.querySelector('#scene canvas');
+        const gl = cv.getContext('webgl2') || cv.getContext('webgl');
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const px = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const out = new Uint8Array(w * h * 4);
+        for (let y = 0; y < h; y++) out.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+        let s = '';
+        for (let i = 0; i < out.length; i += 8192) s += String.fromCharCode.apply(null, out.subarray(i, i + 8192));
+        res({ w, h, b64: btoa(s) });
+      });
+    }));
+    return { w: b64.w, h: b64.h, px: Buffer.from(b64.b64, 'base64') };
+  }
+  function bandChanged(a, b, y0f, y1f) {
+    const { w, h } = a;
+    const y0 = Math.floor(h * y0f), y1 = Math.floor(h * y1f);
+    const x0 = Math.floor(w * 0.1), x1 = Math.floor(w * 0.9);
+    let tot = 0, ch = 0, sumD = 0, maxD = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * w + x) * 4;
+      const d = Math.abs(a.px[i] - b.px[i]) + Math.abs(a.px[i + 1] - b.px[i + 1]) + Math.abs(a.px[i + 2] - b.px[i + 2]);
+      tot++; sumD += d; if (d > maxD) maxD = d;
+      if (d > 20) ch++;
+    }
+    return { changedPct: +(100 * ch / tot).toFixed(2), meanD: +(sumD / tot).toFixed(2), maxD };
+  }
+  // hover at Crown, ALT 18 m, heading west, level gimbal, zero velocity.
+  // Wait for the FULL 25-cell ring AND for the count to be stable — a
+  // late cell arriving mid-test would pop new ground into the band and
+  // read as a flicker (that is what failed this check once at 7.8%).
+  await page.evaluate(() => { window.__dje.recenter(-37.825002, 144.95777, 'Crown Melbourne'); });
+  for (let i = 0; i < 120; i++) {
+    const n = await page.evaluate(() => window.__dje.cells.size);
+    if (n >= 25) {
+      await page.waitForTimeout(1000);
+      if (await page.evaluate(() => window.__dje.cells.size) === n) break;
+    }
+    await page.waitForTimeout(1000);
+  }
+  await page.waitForTimeout(3000);
+  await page.evaluate(() => {
+    const d = window.__dje.drone;
+    d.state = 'flying'; d.y = 18; d.heading = -Math.PI / 2; d.gimbal = 0;
+    d.vx = 0; d.vz = 0; d.vy = 0; d.x = 0; d.z = 0;
+  });
+  await page.waitForTimeout(2000);
+  const m0 = await grabMid(page);
+  await page.waitForTimeout(1500);
+  const m1 = await grabMid(page);
+  const stat = bandChanged(m0, m1, 0.55, 0.75);
+  check('v1.4.10 static hover: ground band pixel-identical (changed 0%)', stat.changedPct === 0, stat);
+  // sky: the horizon cloud band is the thing that actually shimmered
+  // (4.4% changed per 1.5 s static before the fix, maxD 79-86). The
+  // attenuated clouds still drift (that is intended motion, and the
+  // changed% varies with how far uTime jumps between headless frames),
+  // but the sharp per-pixel flips are gone: assert the worst single-pixel
+  // jump stays well below the pre-fix 79-86.
+  const skyStat = bandChanged(m0, m1, 0.30, 0.45);
+  check('v1.4.10 static hover: sky band has no sharp flips (maxD < 65, was 79-86)', skyStat.maxD < 65, skyStat);
+  await landIfFlying(page);
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 await browser.close();
-console.log(`\nv1.4.8 harness: ${pass} pass, ${fail} fail`);
+console.log(`\nv1.4.10 harness: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
