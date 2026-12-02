@@ -489,6 +489,34 @@ why section 10 of the v14 harness asserts the static hover (ground
 frozen, sky free of sharp flips) and deliberately has no 1 cm move
 check.
 
+### Version display + reload latest — v1.4.11 (2 Dec 2026)
+
+He couldn't tell whether his browser had the new version or a cached
+old one, and refreshing didn't reliably fetch it. So the running version
+is now visible in three places — a small pill in the HUD top bar, a line
+on the start screen, and a line in the Menu → Details — all set from the
+single `__dje.version` string, so the display can never drift from the
+code that's actually running. And the Menu has a "↻ Reload latest
+version" button: it navigates to the same page with a fresh cache-buster
+(`?v=<timestamp>`), which forces the browser to fetch index.html anew
+instead of serving the cached copy. The data packs are fetched by plain
+relative URL and haven't changed, so the cache is fine for them.
+
+### Baked grain texture — v1.4.11 (2 Dec 2026)
+
+He said the ground "absolutely flickers" in his phone clip, and the
+frame-by-frame check of that clip found the ground frozen while hovering
+but the fbm grain still re-rolls as the camera moves. So the ground,
+park, urban, road and building materials no longer compute fbm per
+fragment: a 256×256 value-noise tile (6 octaves, subtle brightness
+variation, mean 0.5) is baked once at startup on a 2D canvas and sampled
+as a THREE.CanvasTexture with world-space UVs — one tile per 6 m for the
+fine grain, one per 48 m for the coarse dirt/grass blotches. Fixed pixels
+plus the GPU's mipmaps (and anisotropy, up to 8) mean distant ground
+downsamples properly instead of shimmering. Same base colours, same
+heights and layering, same dashed road lines, water shader untouched.
+The sky clouds still use the v1.4.10 fwidth() fix.
+
 ### Keyboard swap — v1.4.9 (2 Dec 2026)
 
 WASD and the arrow keys were the wrong way round against a flight

@@ -1,4 +1,4 @@
-// djoogleearth v1.4.10 harness — preset spawns, spawn guard, street labels,
+// djoogleearth v1.4.11 harness — preset spawns, spawn guard, street labels,
 // delayed-pack takeoffs (v1.4 live defect), deliberate building crash
 // (real crashes must still fire), stale autoLand takeoff, v1.4.3 ground
 // no-fade (grass flicker fix), v1.4.8 satellite OFF (no tile fetches, no
@@ -43,7 +43,8 @@ page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message.split('\n')[0]))
 page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push('CONSOLE: ' + m.text().slice(0, 200)); });
 await page.goto(URL, { waitUntil: 'load', timeout: 60000 });
 await page.waitForSelector('#startCard .card', { timeout: 30000 });
-check('version is 1.4.10', await page.evaluate(() => window.__dje.version) === '1.4.10');
+check('version is 1.4.11', await page.evaluate(() => window.__dje.version) === '1.4.11');
+check('version pill matches running version', await page.evaluate(() => document.getElementById('verPill') && document.getElementById('verPill').textContent.trim() === 'v' + window.__dje.version));
 await page.click('#btnStartFree');
 await page.waitForTimeout(1000);
 
@@ -640,7 +641,38 @@ async function satState(pg) {
   await landIfFlying(page);
 }
 
+// ---------- 11. v1.4.11: baked grain texture replaces per-fragment fbm ----------
+// The user said the ground "absolutely flickers" on his phone. The
+// per-fragment fbm is gone from the ground/building materials: a 256x256
+// value-noise tile baked once at startup is sampled with world-space UVs,
+// so distant ground is downsampled by the GPU's mipmaps instead of
+// re-rolling noise. Assert the texture exists with the right shape AND
+// that a compiled ground material actually carries the uGrain uniform
+// (the texture existing alone would prove nothing).
+{
+  const grain = await page.evaluate(() => {
+    const t = window.__dje.grainTex;
+    if (!t || !t.isTexture) return null;
+    let sampled = false;
+    window.__dje.scene.traverse(o => {
+      const m = o.material;
+      if (m && m.userData && m.userData.shader && m.userData.shader.uniforms && m.userData.shader.uniforms.uGrain) sampled = true;
+    });
+    return {
+      isTexture: t.isTexture,
+      w: t.image && t.image.width, h: t.image && t.image.height,
+      isCanvas: t.image instanceof HTMLCanvasElement,
+      wrapS: t.wrapS, wrapT: t.wrapT,
+      mipmaps: t.generateMipmaps,
+      minFilter: t.minFilter,
+      sampled
+    };
+  });
+  check('v1.4.11 grain texture exists: 256x256 canvas, repeat wrap, mipmaps on', grain && grain.isTexture && grain.isCanvas && grain.w === 256 && grain.h === 256 && grain.wrapS === 1000 && grain.wrapT === 1000 && grain.mipmaps && grain.minFilter === 1008, grain);
+  check('v1.4.11 a compiled ground material samples the grain texture (uGrain uniform)', grain && grain.sampled === true, grain);
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 await browser.close();
-console.log(`\nv1.4.10 harness: ${pass} pass, ${fail} fail`);
+console.log(`\nv1.4.11 harness: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

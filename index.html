@@ -112,6 +112,7 @@
     padding:22px 24px;line-height:1.55;font-size:14px}
   .card h1{font-size:24px;margin-bottom:2px}
   .card h1 small{font-size:13px;color:#9fc3d4;font-weight:400}
+  #verTag{font-size:12px;opacity:.6;margin:-8px 0 8px}
   .card h2{font-size:16px;margin:16px 0 6px;color:#8ef0a0}
   .card p{margin:6px 0}
   .card ul{margin:6px 0 6px 20px}
@@ -165,6 +166,7 @@
       <span class="pill" id="modePill" title="Tap to change mode">NORMAL</span>
       <span class="pill" id="battPill">▮▮▮ 30:00</span>
       <span class="pill" id="crashPill">Crashes 0</span>
+      <span class="pill" id="verPill" title="App version — tap Menu, Reload latest version to fetch a newer one">v1.4.11</span>
     </div>
     <div class="grp">
       <button id="btnPause"><span class="ico">❚❚</span> <span class="lbl">Pause</span></button>
@@ -186,12 +188,14 @@
     <button id="btnCam">📷 Camera view</button>
     <button id="btnCalib">🎮 Calibrate</button>
     <button id="btnCredits">ⓘ Credits</button>
+    <button id="btnReload">↻ Reload latest version</button>
     <h4>Details</h4>
     <div class="det">
       <span class="pill" id="gpsPill">GPS 16 · Vision</span>
       <span class="pill" id="appPill">DJI MINI SE · 242 g</span><br>
       DIST <b id="distTxt">0 m</b> · V.SPEED <b id="vsTxt">0.0 m/s</b> · HOME <b id="homeTxt">0 m</b><br>
-      <span id="gimbalTag">GIMBAL <span id="gimbalTxt">0°</span> · CAM <span id="camTxt">FPV</span></span>
+      <span id="gimbalTag">GIMBAL <span id="gimbalTxt">0°</span> · CAM <span id="camTxt">FPV</span></span><br>
+      Version <b id="verTxt">v1.4.11</b>
     </div>
     <div id="status">Loading…</div>
   </div>
@@ -234,6 +238,7 @@
 <div class="overlay" id="startCard">
   <div class="card">
     <h1>djoogleearth <small>— DJI Mini SE trainer</small></h1>
+    <div id="verTag">v1.4.11</div>
     <p>Learn to fly Brendan's <b>DJI Mini SE</b> (242 g, 30 min) in a browser, over real
     streets and buildings — before you touch the real one. No install, no key, just this link.</p>
     <div class="warnbox"><b>⚠ The Mini SE has no forward or side obstacle avoidance.</b>
@@ -483,40 +488,90 @@ const skyMat = new THREE.ShaderMaterial({
 const skyDome = new THREE.Mesh(new THREE.SphereGeometry(8000, 24, 16), skyMat);
 scene.add(skyDome);
 
-/* ---- shared onBeforeCompile: fbm/strata texturing on standard materials.
-   Injects a world-position varying; walls get strata bands, roofs a tint,
-   grass gets noise. No textures, no arrays — iOS-safe. ---- */
+/* ---- baked grain texture (v1.4.11): the ground/building fbm was computed
+   per fragment with no filtering, so at distance the noise is sub-pixel
+   and aliases — the ground shimmers as the camera moves, and no amount of
+   fwidth() fading fixes the feel on a real phone. A baked texture has
+   FIXED pixels, and the GPU's mipmaps downsample it properly with range,
+   so distant ground goes quiet instead of re-rolling. The tile is a few
+   octaves of value noise rendered once at startup on a 2D canvas (256x256,
+   subtle brightness variation, mean 0.5 — a drop-in for the old fbm's
+   ~0..1 range). The lattice wraps per octave so the tile is seamless
+   under RepeatWrapping. Anisotropy helps a lot at grazing angles (the
+   ground is mostly seen that way from low altitude). ---- */
+function makeGrainTexture(){
+  const S = 256;
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(S, S);
+  function h(ix, iy){ let n = (ix*374761393 + iy*668265263) | 0; n = (n ^ (n >> 13)) | 0; n = Math.imul(n, 1274126177); n = (n ^ (n >> 16)) >>> 0; return n / 4294967295; }
+  function vnoise(px, py, cells){ // px,py in pixels; cells = lattice cells across the tile (wraps, so it tiles)
+    const x = px / S * cells, y = py / S * cells;
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const sx = fx*fx*(3-2*fx), sy = fy*fy*(3-2*fy);
+    const x0 = ((ix % cells)+cells)%cells, x1 = (x0+1)%cells;
+    const y0 = ((iy % cells)+cells)%cells, y1 = (y0+1)%cells;
+    const a=h(x0,y0), b=h(x1,y0), c=h(x0,y1), d=h(x1,y1);
+    const ab = a+(b-a)*sx, cd = c+(d-c)*sx;
+    return ab+(cd-ab)*sy;
+  }
+  const data = img.data;
+  for(let y=0;y<S;y++) for(let x=0;x<S;x++){
+    let v = 0.5*vnoise(x,y,1) + 0.25*vnoise(x,y,2) + 0.125*vnoise(x,y,4) + 0.0625*vnoise(x,y,8) + 0.03125*vnoise(x,y,16) + 0.015625*vnoise(x,y,32);
+    v /= 0.984375; // sum of the weights: normalises to mean 0.5
+    const g = Math.max(0, Math.min(255, Math.round(v*255)));
+    const i = (y*S+x)*4; data[i]=g; data[i+1]=g; data[i+2]=g; data[i+3]=255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return tex;
+}
+const grainTex = makeGrainTexture();
+
+/* ---- shared onBeforeCompile: baked-grain texturing on standard materials.
+   Injects a world-position varying and samples the grain texture with
+   world-space UVs (one tile per 6 m fine, one per 48 m coarse) instead of
+   computing fbm per fragment. Same role the fbm played — the texture
+   modulates the base colour slightly. No textures arrays, no variable
+   sampler indices — iOS-safe. ---- */
 function textured(mat, kind){
   mat.onBeforeCompile = sh=>{
     sh.uniforms.uTime = {value:0};
+    sh.uniforms.uGrain = {value: grainTex};
     mat.userData.shader = sh;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vNw;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp=(modelMatrix*vec4(transformed,1.)).xyz; vNw=normalize(mat3(modelMatrix)*objectNormal);');
-    sh.fragmentShader = ('varying vec3 vWp; varying vec3 vNw;\nuniform float uTime;\n' + GLSL_NOISE + sh.fragmentShader)
+    sh.fragmentShader = ('varying vec3 vWp; varying vec3 vNw;\nuniform float uTime;\nuniform sampler2D uGrain;\n' + sh.fragmentShader)
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
-        float f = fbmAA(vWp.xz*0.08 + vWp.y*0.05);
+        vec2 gUv  = vWp.xz * 0.1666667; // one tile per 6 m
+        vec2 gUv2 = vWp.xz * 0.0208333; // one tile per 48 m (coarse blotch)
+        float g1  = texture2D(uGrain, gUv).r;
+        float g1b = texture2D(uGrain, gUv + vec2(7.31, 3.17)).r; // decorrelated grain
+        float g2  = texture2D(uGrain, gUv2).r;
+        float g2b = texture2D(uGrain, gUv2 + vec2(11.7, 5.3)).r; // decorrelated blotch
         if(${kind}==0){ // building: strata bands on walls, pale roof
-          float band = sin(vWp.y*0.9 + fbmAA(vWp.xz*0.1)*4.);
-          diffuseColor.rgb *= 0.72 + 0.45*f;
+          float band = sin(vWp.y*0.9 + (g2-0.5)*4.);
+          diffuseColor.rgb *= 0.72 + 0.45*g1;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*1.45, 0.5+0.5*band);
           if(vNw.y>0.6) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62,0.60,0.58), 0.45);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35,0.42,0.16), 0.25*smoothstep(.6,.9,fbmAA(vWp.xz*0.3)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35,0.42,0.16), 0.25*smoothstep(.6,.9,g1b));
         } else if(${kind}==1){ // park/grass
-          diffuseColor.rgb *= 0.75 + 0.5*fbmAA(vWp.xz*0.35);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24,0.38,0.14), 0.4*smoothstep(.5,.8,fbmAA(vWp.xz*0.12+7.)));
+          diffuseColor.rgb *= 0.75 + 0.5*g1;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24,0.38,0.14), 0.4*smoothstep(.5,.8,g2b));
         } else if(${kind}==2){ // road: worn asphalt
-          diffuseColor.rgb *= 0.85 + 0.3*noise2AA(vWp.xz*2.0);
+          diffuseColor.rgb *= 0.85 + 0.3*g1;
         } else if(${kind}==3){ // ground: grass/dirt mosaic, no map photo
-          float g = fbmAA(vWp.xz*0.02);
-          float p = fbmAA(vWp.xz*0.35);
-          diffuseColor.rgb *= 0.7 + 0.6*p;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.45,0.38,0.22), 0.35*smoothstep(.55,.85,g));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30,0.42,0.18), 0.3*smoothstep(.5,.8,fbmAA(vWp.xz*0.12+3.)));
+          diffuseColor.rgb *= 0.7 + 0.6*g1;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.45,0.38,0.22), 0.35*smoothstep(.55,.85,g2));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30,0.42,0.18), 0.3*smoothstep(.5,.8,g2b));
         } else if(${kind}==4){ // urban blocks: worn concrete
-          diffuseColor.rgb *= 0.85 + 0.3*noise2AA(vWp.xz*1.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42,0.40,0.36), 0.4*smoothstep(.5,.8,fbmAA(vWp.xz*0.08+11.)));
+          diffuseColor.rgb *= 0.85 + 0.3*g1;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42,0.40,0.36), 0.4*smoothstep(.5,.8,g2b));
         }
       }`);
   };
@@ -2507,6 +2562,14 @@ $('btnSticks').addEventListener('click', ()=>{
 });
 $('btnCam').addEventListener('click', ()=>{ cycleCam(); });
 $('btnCredits').addEventListener('click', ()=>{ $('menuPanel').classList.add('hidden'); $('creditsCard').classList.remove('hidden'); });
+// Force a fresh copy: navigate with a new cache-buster so the browser cannot
+// serve the old index.html from cache. The data packs are fetched by plain
+// relative URL (unchanged files, cache is fine for them).
+$('btnReload').addEventListener('click', ()=>{
+  const u = new URL(location.href);
+  u.searchParams.set('v', Date.now().toString(36));
+  location.href = u.toString();
+});
 $('btnCreditsClose').addEventListener('click', ()=>{ $('creditsCard').classList.add('hidden'); });
 $('btnStartControls').addEventListener('click', ()=>{ $('startControls').classList.toggle('hidden'); });
 $('btnStartCredits').addEventListener('click', ()=>{ $('creditsCard').classList.remove('hidden'); });
@@ -2616,7 +2679,10 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* harness hook (used by the headless smoke test, not by players) */
-window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, get satPlaneY(){ return satMesh.position.y; }, version:'1.4.10'};
+window.__dje = {drone, training, LESSONS, MINI_SE, stepFlight, pollInput, recenter, allBoxes, toggleTakeoffLand, camera, droneBody, scene, cells, worldStats, groundMesh, satMesh, updateSatellite, decodeCell, encodeCell, overpassToCanonical, loadCell, updateCells, touchState, guardSpawn, findOpenPoint, pointBlockedByBuilding, labelPacks, labelGroup, updateLabels, decodeLabels, get stick(){ return stick; }, get origin(){ return origin; }, get warnMsg(){ return warnMsg; }, get satActive(){ return satActive; }, get satLoaded(){ return satLoadedInRegion; }, get satRegion(){ return satRegion; }, get satPlaneY(){ return satMesh.position.y; }, grainTex, version:'1.4.11'};
+// Show the running version in the HUD pill, the menu and the start screen —
+// one source (window.__dje.version), so the display can never drift from it.
+for(const id of ['verPill','verTxt','verTag']) { const el = document.getElementById(id); if(el) el.textContent = 'v' + window.__dje.version; }
 </script>
 </body>
 </html>
